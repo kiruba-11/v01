@@ -34,19 +34,7 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
         console.error('Failed to parse saved notes', e);
       }
     } else {
-      // Default initial note if empty
-      const initialNotes: Note[] = [
-        {
-          id: 'note-1',
-          notebookId,
-          title: 'Executive Summary',
-          content: 'Key findings and takeaways from the uploaded sources and research materials in this notebook.',
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        },
-      ];
-      setNotes(initialNotes);
-      localStorage.setItem(`sourcepilot_notes_${notebookId}`, JSON.stringify(initialNotes));
+      setNotes([]);
     }
   }, [notebookId]);
 
@@ -60,7 +48,7 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
       id: `note-${Date.now()}`,
       notebookId,
       title: 'Untitled Note',
-      content: 'Write your notes or paste key takeaways here...',
+      content: '',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -115,23 +103,9 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
             Interactive 3D Tilted Cards for your research notes and summaries.
           </p>
         </div>
-        <button
+        <button className="work-button work-primary"
           type="button"
           onClick={handleCreateNote}
-          style={{
-            background: 'var(--accent-color)',
-            color: 'var(--accent-text)',
-            border: 'none',
-            borderRadius: '20px',
-            padding: '8px 16px',
-            fontSize: '13px',
-            fontWeight: 500,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            boxShadow: 'var(--shadow)',
-          }}
         >
           <Plus style={{ width: '15px', height: '15px' }} /> New Note
         </button>
@@ -143,10 +117,9 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
           <FileText style={{ width: '36px', height: '36px', marginBottom: '12px', color: 'var(--text-muted)' }} />
           <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-primary)', margin: '0 0 4px 0' }}>No notes yet</h3>
           <p style={{ fontSize: '13px', margin: '0 0 16px 0' }}>Create your first note to capture insights and summaries.</p>
-          <button
+          <button className="work-button work-primary"
             type="button"
             onClick={handleCreateNote}
-            style={{ background: 'var(--accent-color)', color: 'var(--accent-text)', border: 'none', borderRadius: '6px', padding: '8px 16px', fontSize: '13px', cursor: 'pointer', fontWeight: 500 }}
           >
             Create Note
           </button>
@@ -190,13 +163,12 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
 
                     {/* Action Context Menu Button */}
                     <div style={{ position: 'relative' }}>
-                      <button
+                      <button className="work-button work-icon-button"
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           setMenuOpenId(menuOpenId === note.id ? null : note.id);
                         }}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
                         title="Note options"
                       >
                         <MoreVertical style={{ width: '14px', height: '14px' }} />
@@ -218,23 +190,21 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
                           }}
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
+                          <button className="work-button note-menu-action"
                             type="button"
                             onClick={() => {
                               openNoteEditor(note);
                               setMenuOpenId(null);
                             }}
-                            style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', padding: '6px 10px', fontSize: '12px', color: 'var(--text-primary)', cursor: 'pointer', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}
                           >
                             <Edit3 style={{ width: '12px', height: '12px' }} /> Edit
                           </button>
-                          <button
+                          <button className="work-button work-danger note-menu-action"
                             type="button"
                             onClick={() => {
                               setDeleteConfirmId(note.id);
                               setMenuOpenId(null);
                             }}
-                            style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', padding: '6px 10px', fontSize: '12px', color: '#f87171', cursor: 'pointer', borderRadius: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}
                           >
                             <Trash2 style={{ width: '12px', height: '12px' }} /> Delete
                           </button>
@@ -258,22 +228,20 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
 
               {/* Delete Confirmation Modal for individual note */}
               {deleteConfirmId === note.id && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
-                  <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '24px', maxWidth: '360px', width: '100%', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
+                  <div style={{ background: 'var(--glass-sheen), var(--glass-float)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '24px', maxWidth: '360px', width: '100%', display: 'flex', flexDirection: 'column', gap: '16px' }}>
                     <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>Delete note?</h3>
                     <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: 0 }}>Are you sure you want to delete "{note.title}"? This cannot be undone.</p>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                      <button
+                      <button className="work-button"
                         type="button"
                         onClick={() => setDeleteConfirmId(null)}
-                        style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}
                       >
                         Cancel
                       </button>
-                      <button
+                      <button className="work-button work-danger"
                         type="button"
                         onClick={(e) => handleDeleteNote(note.id, e)}
-                        style={{ background: '#dc2626', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer', fontWeight: 500 }}
                       >
                         Delete
                       </button>
@@ -288,20 +256,19 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
 
       {/* Note Editor Modal / Drawer */}
       {isEditing && activeNote && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: '12px', width: '100%', maxWidth: '600px', padding: '24px', boxShadow: 'var(--shadow-md)', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <div style={{ position: 'fixed', inset: 0, background: 'var(--scrim)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
+          <div style={{ background: 'var(--glass-sheen), var(--glass-float)', border: '1px solid var(--border-color)', borderRadius: '12px', width: '100%', maxWidth: '600px', padding: '24px', boxShadow: 'var(--shadow-md)', display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <Edit3 style={{ width: '18px', height: '18px', color: 'var(--accent-color)' }} />
                 <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-primary)', margin: 0 }}>Edit Note</h3>
               </div>
-              <button
+              <button className="work-button work-icon-button" aria-label="Close note editor"
                 type="button"
                 onClick={() => {
                   setActiveNote(null);
                   setIsEditing(false);
                 }}
-                style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', padding: '4px', borderRadius: '4px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
               >
                 <X style={{ width: '16px', height: '16px' }} />
               </button>
@@ -332,20 +299,18 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
-              <button
+              <button className="work-button"
                 type="button"
                 onClick={() => {
                   setActiveNote(null);
                   setIsEditing(false);
                 }}
-                style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', padding: '6px 14px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}
               >
                 Cancel
               </button>
-              <button
+              <button className="work-button work-primary"
                 type="button"
                 onClick={handleSaveNote}
-                style={{ background: 'var(--accent-color)', color: 'var(--accent-text)', border: 'none', padding: '6px 16px', borderRadius: '6px', fontSize: '13px', fontWeight: 500, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
               >
                 <Save style={{ width: '14px', height: '14px' }} /> Save Note
               </button>

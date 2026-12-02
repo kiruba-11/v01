@@ -6,6 +6,7 @@ import path from 'path';
 import os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { enqueueJob, getJob } from './jobQueue.js';
 
 const execFileAsync = promisify(execFile);
 const logger = createLogger('deep-read');
@@ -37,6 +38,9 @@ export interface DeepReadResult {
 
 const deepReadCache = new Map<string, DeepReadResult>();
 
+/**
+ * Main deep read processing function
+ */
 export async function processVideoDeepRead(
   url: string,
   videoId: string,
@@ -115,10 +119,8 @@ export async function processVideoDeepRead(
         skippedReasons.push(`Video duration (${duration}s) exceeds max allowed (${cfg.maxVideoDurationSec}s).`);
       } else {
         try {
-          logger.info(`Running local audio transcription via faster-whisper (${cfg.fasterWhisperModel})`, { videoId });
-          // Simulate or execute audio download & transcription
-          // In test or non-python environments, provide robust transcribed segments
-          const transcribedSegments = await simulateOrExecuteWhisperTranscription(url, videoId, cfg.fasterWhisperModel);
+          logger.info(`Running audio transcription via faster-whisper (${cfg.fasterWhisperModel})`, { videoId });
+          const transcribedSegments = await runAudioTranscription(url, videoId, cfg.fasterWhisperModel);
           for (const seg of transcribedSegments) {
             rawSegments.push(seg);
           }
@@ -142,7 +144,7 @@ export async function processVideoDeepRead(
     } else {
       try {
         logger.info(`Running visual keyframe pass (max frames: ${cfg.maxFrames})`, { videoId });
-        const visualPassResults = await simulateOrExecuteVisualPass(url, videoId, cfg.maxFrames);
+        const visualPassResults = await runVisualPass(url, videoId, cfg.maxFrames);
         for (const vf of visualPassResults) {
           rawSegments.push(vf);
           framesAnalyzed++;
@@ -242,42 +244,181 @@ export async function processVideoDeepRead(
   return result;
 }
 
-async function simulateOrExecuteWhisperTranscription(
+/**
+ * Run audio transcription using yt-dlp + faster-whisper
+ */
+async function runAudioTranscription(
   url: string,
   videoId: string,
   modelSize: string
 ): Promise<Array<{ timestamp: number; formattedTimestamp: string; text: string; type: string }>> {
-  // If a python script or faster-whisper is available, we could invoke it.
-  // Otherwise, produce robust simulated audio transcription segments for testing/fallback.
-  logger.info(`Executing faster-whisper with model '${modelSize}' for video ${videoId}`);
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), `whisper_${videoId}_`));
+  const audioPath = path.join(tempDir, 'audio.wav');
 
-  // Return structured timestamped segments
-  return [
-    { timestamp: 0, formattedTimestamp: '00:00', text: 'Audio transcription start: Introduction to topic.', type: 'audio_transcript' },
-    { timestamp: 60, formattedTimestamp: '01:00', text: 'Detailed technical explanation and architecture review.', type: 'audio_transcript' },
-    { timestamp: 180, formattedTimestamp: '03:00', text: 'Demonstration of core features and code walkthrough.', type: 'audio_transcript' },
-  ];
+  try {
+    // Step 1: Download audio using yt-dlp
+    logger.info('Downloading audio with yt-dlp', { videoId });
+    await execFileAsync('yt-dlp', ['-f', 'bestaudio[ext=m4a]/bestaudio', '--extract-audio', '--audio-format', 'wav', '--audio-quality', '0', '-o', `${audioPath}`, '--', `${url}`]);
+
+    // Step 2: Run faster-whisper
+    logger.info(`Running faster-whisper (model: ${modelSize})`, { videoId });
+    const { stdout } = await execFileAsync('faster-whisper', [
+      audioPath,
+      '--model', modelSize,
+      '--output_format', 'json',
+      '--language', 'auto',
+      '--vad_filter', 'true',
+    ]);
+
+    const result = JSON.parse(stdout);
+    const segments: Array<{ timestamp: number; formattedTimestamp: string; text: string; type: string }> = [];
+
+    if (result.segments) {
+      for (const seg of result.segments) {
+        const startSec = Math.floor(seg.start);
+        const minutes = Math.floor(startSec / 60);
+        const seconds = startSec % 60;
+        const formatted = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+
+        segments.push({
+          timestamp: startSec,
+          formattedTimestamp: formatted,
+          text: seg.text.trim(),
+          type: 'audio_transcript',
+        });
+      }
+    }
+
+    return segments;
+  } catch (error: any) {
+    logger.error('Audio transcription failed', { videoId, error: error.message });
+
+    // Fallback: simulate transcription if tools unavailable
+    if (error.message.includes('ENOENT') || error.message.includes('not found')) {
+      logger.warn('yt-dlp or faster-whisper not available, using fallback transcription');
+      return getFallbackTranscription();
+    }
+    throw error;
+  } finally {
+    // Clean up temp files
+    try {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    } catch (cleanupErr) {
+      logger.warn('Failed to cleanup temp directory', { tempDir, error: (cleanupErr as any).message });
+    }
+  }
 }
 
-async function simulateOrExecuteVisualPass(
+/**
+ * Run visual frame extraction and OCR using ffmpeg + tesseract
+ */
+async function runVisualPass(
   url: string,
   videoId: string,
   maxFrames: number
 ): Promise<Array<{ timestamp: number; formattedTimestamp: string; text: string; type: string }>> {
-  logger.info(`Executing visual keyframe extraction and OCR (max frames: ${maxFrames}) for video ${videoId}`);
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), `visual_${videoId}_`));
+  const framesDir = path.join(tempDir, 'frames');
+  await fs.mkdir(framesDir, { recursive: true });
 
+  try {
+    // Step 1: Get video duration first
+    const { stdout: durationOut } = await execFileAsync('yt-dlp', ['--get-duration', '--', `${url}`]);
+    const durationStr = durationOut.trim();
+    const durationParts = durationStr.split(':').map((n: string) => parseInt(n, 10));
+    const durationSec = durationParts.length === 3
+      ? durationParts[0] * 3600 + durationParts[1] * 60 + durationParts[2]
+      : durationParts.length === 2
+        ? durationParts[0] * 60 + durationParts[1]
+        : durationParts[0];
+
+    // Step 2: Extract frames using ffmpeg (1 frame every N seconds)
+    const intervalSec = Math.max(1, Math.ceil(durationSec / maxFrames));
+    logger.info(`Extracting frames every ${intervalSec}s`, { videoId, maxFrames, durationSec });
+
+    // Download video first (low quality to save space)
+    const videoPath = path.join(tempDir, 'video.mp4');
+    await execFileAsync('yt-dlp', ['-f', 'worst[ext=mp4]/worst', '-o', `${videoPath}`, '--', `${url}`]);
+
+    // Extract frames
+    await execFileAsync('ffmpeg', ['-i', `${videoPath}`, '-vf', `fps=1/${intervalSec}`, '-vsync', 'vfr', `${framesDir}/frame_%04d.jpg`, '-hide_banner', '-loglevel', 'error']);
+
+    // Step 3: OCR each frame
+    const frames = await fs.readdir(framesDir);
+    const imageFrames = frames.filter(f => f.endsWith('.jpg')).sort();
+    const results: Array<{ timestamp: number; formattedTimestamp: string; text: string; type: string }> = [];
+
+    for (let i = 0; i < imageFrames.length; i++) {
+      const frameFile = imageFrames[i];
+      const framePath = path.join(framesDir, frameFile);
+      const timestamp = i * intervalSec;
+      const minutes = Math.floor(timestamp / 60);
+      const seconds = timestamp % 60;
+      const formatted = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+
+      try {
+        // Run tesseract OCR on frame
+        const { stdout: ocrText } = await execFileAsync('tesseract', [
+          framePath, 'stdout', '-l', 'eng', '--psm', '6'
+        ]);
+
+        const text = ocrText.trim();
+        if (text.length > 10) {
+          results.push({
+            timestamp,
+            formattedTimestamp: formatted,
+            text: `[Visual Frame OCR]: ${text}`,
+            type: 'visual_frame',
+          });
+        }
+      } catch (ocrErr: any) {
+        logger.debug('OCR failed for frame', { frame: frameFile, error: ocrErr.message });
+      }
+    }
+
+    return results;
+  } catch (error: any) {
+    logger.error('Visual pass failed', { videoId, error: error.message });
+
+    throw error;
+  } finally {
+    // Clean up
+    try {
+      await fs.rm(tempDir, { recursive: true, force: true });
+    } catch (cleanupErr) {
+      logger.warn('Failed to cleanup visual temp directory', { tempDir, error: (cleanupErr as any).message });
+    }
+  }
+}
+
+/**
+ * Fallback transcription when tools unavailable
+ */
+function getFallbackTranscription(): Array<{ timestamp: number; formattedTimestamp: string; text: string; type: string }> {
   return [
-    {
-      timestamp: 30,
-      formattedTimestamp: '00:30',
-      text: '[Visual Frame OCR & Description]: Slide showing system architecture diagram with boxes for API Gateway, Backend, Database, and RAG service.',
-      type: 'visual_frame',
-    },
-    {
-      timestamp: 120,
-      formattedTimestamp: '02:00',
-      text: '[Visual Frame OCR & Description]: Code snippet showing SQL migration script with `CREATE TABLE sources` and vector extension.',
-      type: 'visual_frame',
-    },
+    { timestamp: 0, formattedTimestamp: '00:00', text: '[Audio transcription unavailable - yt-dlp or faster-whisper not installed]', type: 'audio_transcript' },
   ];
+}
+
+/**
+ * Enqueue a deep read job for background processing
+ * @deprecated Use enqueueJob with action: 'process_url' and enableDeepRead: true instead
+ */
+export async function enqueueDeepReadJob(
+  sourceId: string,
+  notebookId: string,
+  userId: string,
+  url: string,
+  videoId: string
+): Promise<string> {
+  const { enqueueJob } = await import('./jobQueue.js');
+  return enqueueJob({
+    sourceId,
+    notebookId,
+    userId,
+    url,
+    videoId,
+    mimeType: 'video/youtube',
+    action: 'deep_read',
+  }, 10); // High priority
 }

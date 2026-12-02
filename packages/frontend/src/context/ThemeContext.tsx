@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useState } from 'react';
 
 type Theme = 'light' | 'dark';
 
@@ -20,15 +20,24 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       return saved;
     }
 
-    // First visit: use system preference
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    return prefersDark ? 'dark' : 'light';
+    return 'dark';
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
-    root.setAttribute('data-theme', theme);
     localStorage.setItem(STORAGE_KEY, theme);
+    if (root.dataset.theme === theme) return;
+
+    // Apply both foreground and surface colors in the same paint.
+    root.setAttribute('data-theme-switching', '');
+    root.dataset.theme = theme;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => root.removeAttribute('data-theme-switching'));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      root.removeAttribute('data-theme-switching');
+    };
   }, [theme]);
 
   const setTheme = (newTheme: Theme) => {

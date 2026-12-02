@@ -1,0 +1,17 @@
+Modern RAG Architecture for Enterprise
+
+Retrieval-Augmented Generation (RAG) combines information retrieval with generative AI to provide accurate, grounded answers.
+
+Components:
+1. Document Ingestion: Extract text from PDFs, DOCX, web pages
+2. Chunking: Split documents into semantic chunks
+3. Embedding: Generate vector representations
+4. Vector Store: PostgreSQL with pgvector for similarity search
+5. Retrieval: Hybrid search (vector + keyword) with RRF
+6. Reranking: LLM-based cross-encoder for relevance
+7. Generation: Context-aware answer with citations
+
+Benefits:
+- Grounded in source documents
+- Updatable knowledge base
+- Transparent with citations

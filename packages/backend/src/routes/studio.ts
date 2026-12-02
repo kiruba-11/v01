@@ -1,150 +1,124 @@
-import { Router, Request, Response } from 'express';
+import { Router } from 'express';
+import { z } from 'zod';
 import { getPool } from '../db/init.js';
 import { createLogger } from '../utils/logger.js';
 import { authenticateToken } from '../middleware/auth.js';
-import { getAIProviderConfig } from '../services/aiProvider.js';
+import { callChatCompletion, resolveAIConfig } from '../services/ai/index.js';
+import { validateAIConfig } from '../services/ai/config.js';
 
 const router = Router({ mergeParams: true });
 const logger = createLogger('studio');
 
-// Generate Studio artifact (Audio Overview, Slide Deck, Video Overview, Mind Map, Reports, Flashcards, Quiz, Infographic, Data Table)
-router.post('/generate', authenticateToken, async (req: Request, res: Response) => {
+const instructions = {
+  'audio-overview': 'Write a two-host audio overview script with substantive dialogue and source references.',
+  'slide-deck': 'Return JSON: {"slides":[{"title":"…","bullets":["…"],"notes":"…"}]}. Plan 4–8 evidence-based slides with speaker notes.',
+  'video-overview': 'Return JSON: {"scenes":[{"title":"…","visual":"…","narration":"…","caption":"…"}]}. Create a 4–8 scene storyboard.',
+  'mind-map': 'Return JSON: {"root":"…","branches":[{"label":"…","children":["…"]}]}. Map a central concept to its supporting concepts.',
+  reports: 'Write an evidence-based research report with findings, limitations and source references.',
+  flashcards: 'Return JSON: {"cards":[{"question":"…","answer":"…"}]}. Write 4–10 concise flashcards based on the sources.',
+  quiz: 'Return JSON: {"questions":[{"question":"…","choices":["…","…","…","…"],"correctIndex":0,"explanation":"…"}]}. Write 4–8 questions. correctIndex is the zero-based position of the right answer.',
+  infographic: 'Return JSON: {"headline":"…","panels":[{"label":"…","highlight":"…","context":"…"}]}. Build 3–6 panels. Use exact source data or a supported takeaway.',
+  'data-table': 'Return JSON: {"columns":["…"],"rows":[["…"]]}. Extract relevant records. Use one string cell per column and include a source column if possible.',
+  summary: 'Summarize the major findings with source references.',
+} as const;
+
+const inputSchema = z.object({
+  artifactType: z.enum(Object.keys(instructions) as [keyof typeof instructions, ...(keyof typeof instructions)[]]).default('summary'),
+  language: z.string().trim().min(1).max(50).default('English'),
+  sourceIds: z.array(z.string().uuid()).max(100).default([]),
+});
+const text = z.string().trim().min(1);
+const structured = {
+  'slide-deck': z.object({ slides: z.array(z.object({ title: text, bullets: z.array(text).min(1).max(8), notes: text })).min(1).max(15) }),
+  'video-overview': z.object({ scenes: z.array(z.object({ title: text, visual: text, narration: text, caption: text })).min(1).max(15) }),
+  'mind-map': z.object({ root: text, branches: z.array(z.object({ label: text, children: z.array(text).max(10) })).min(1).max(15) }),
+  infographic: z.object({ headline: text, panels: z.array(z.object({ label: text, highlight: text, context: text })).min(1).max(15) }),
+  flashcards: z.object({ cards: z.array(z.object({ question: text, answer: text })).min(1).max(30) }),
+  quiz: z.object({ questions: z.array(z.object({
+    question: text,
+    choices: z.array(text).min(2).max(6),
+    correctIndex: z.number().int().nonnegative(),
+    explanation: text,
+  }).refine(question => question.correctIndex < question.choices.length)).min(1).max(30) }),
+  'data-table': z.object({ columns: z.array(text).min(1).max(15), rows: z.array(z.array(z.string())).min(1).max(100) })
+    .refine(table => table.rows.every(row => row.length === table.columns.length)),
+};
+
+router.get('/capabilities', authenticateToken, (_req, res) => {
+  const chat = validateAIConfig('chat');
+  res.json({
+    generation: chat.valid && Boolean(resolveAIConfig('chat').baseUrl),
+    audioProvider: process.env.ELEVENLABS_API_KEY ? 'elevenlabs' : process.env.OPENAI_API_KEY ? 'openai-tts' : null,
+  });
+});
+
+router.post('/generate', authenticateToken, async (req, res) => {
+  const input = inputSchema.safeParse(req.body);
+  if (!input.success) {
+    res.status(400).json({ error: 'Choose a supported Studio tool and language.' });
+    return;
+  }
+
+  const { artifactType, language, sourceIds } = input.data;
+  const { notebookId } = req.params;
+  const userId = (req as typeof req & { userId: string }).userId;
+
   try {
-    const { notebookId } = req.params;
-    const userId = (req as any).userId;
-    const { artifactType, language = 'English', options = {} } = req.body;
-
     const pool = getPool();
-    const client = await pool.connect();
-
-    try {
-      // Verify notebook ownership and get notebook details & sources/chunks
-      const notebookResult = await client.query(
-        'SELECT name, description FROM notebooks WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL',
-        [notebookId, userId]
-      );
-
-      if (notebookResult.rows.length === 0) {
-        res.status(404).json({ error: 'Notebook not found' });
-        return;
-      }
-
-      const notebook = notebookResult.rows[0];
-
-      // Get chunks for context
-      const chunksResult = await client.query(
-        `SELECT sc.content, s.file_name
-         FROM source_chunks sc
-         JOIN sources s ON sc.source_id = s.id
-         WHERE s.notebook_id = $1 AND s.deleted_at IS NULL AND sc.deleted_at IS NULL
-         LIMIT 25`,
-        [notebookId]
-      );
-
-      const sourcesContent = chunksResult.rows
-        .map((r, i) => `[Source ${i + 1}: ${r.file_name}]\n${r.content}`)
-        .join('\n\n');
-
-      const aiConfig = getAIProviderConfig('chat');
-      const apiKey = aiConfig.apiKey;
-      const baseUrl = aiConfig.baseUrl;
-      const model = aiConfig.model;
-
-      let prompt = '';
-      let titleSuffix = '';
-
-      switch (artifactType) {
-        case 'audio-overview':
-          titleSuffix = 'Audio Overview Script & Player';
-          prompt = `Create an engaging audio overview script (dual-host podcast style) summarizing the key findings of "${notebook.name}" in language: ${language}. Include host dialogue, key insights, and citations.\n\nSources:\n${sourcesContent}`;
-          break;
-        case 'slide-deck':
-          titleSuffix = 'Slide Deck Presentation';
-          prompt = `Create a structured 8-slide presentation outline for "${notebook.name}" in language: ${language}. Include slide titles, bullet points, speaker notes, and source references.\n\nSources:\n${sourcesContent}`;
-          break;
-        case 'video-overview':
-          titleSuffix = 'Video Overview & Storyboard';
-          prompt = `Create a source-grounded video overview storyboard with scene descriptions, narration script, and subtitles for "${notebook.name}" in language: ${language}.\n\nSources:\n${sourcesContent}`;
-          break;
-        case 'mind-map':
-          titleSuffix = 'Mind Map Concept Tree';
-          prompt = `Generate a hierarchical mind map concept tree with central topic, major branches, sub-topics, and semantic relationships for "${notebook.name}" in language: ${language}.\n\nSources:\n${sourcesContent}`;
-          break;
-        case 'reports':
-          titleSuffix = 'Research Report / Executive Brief';
-          prompt = `Create a comprehensive executive briefing document and research report based on "${notebook.name}" in language: ${language}. Include executive summary, core findings, strategic implications, and source citations.\n\nSources:\n${sourcesContent}`;
-          break;
-        case 'flashcards':
-          titleSuffix = 'Study Flashcards Deck';
-          prompt = `Generate 10 interactive study flashcards (Question and Answer pairs) based on "${notebook.name}" in language: ${language}.\n\nSources:\n${sourcesContent}`;
-          break;
-        case 'quiz':
-          titleSuffix = 'Practice Quiz';
-          prompt = `Create a 5-question multiple choice quiz with answer keys and detailed explanations for "${notebook.name}" in language: ${language}.\n\nSources:\n${sourcesContent}`;
-          break;
-        case 'infographic':
-          titleSuffix = 'Infographic Data Summary';
-          prompt = `Create an infographic data summary with key statistics, timeline of milestones, process workflow steps, and comparative insights for "${notebook.name}" in language: ${language}.\n\nSources:\n${sourcesContent}`;
-          break;
-        case 'data-table':
-          titleSuffix = 'Extracted Data Table';
-          prompt = `Extract structured tabular data (columns, rows, values) from the sources for "${notebook.name}" in language: ${language} and format as Markdown table with source citations.\n\nSources:\n${sourcesContent}`;
-          break;
-        default:
-          titleSuffix = 'Summary';
-          prompt = `Summarize the key insights and research findings from the following sources for "${notebook.name}" in language: ${language}.\n\nSources:\n${sourcesContent}`;
-      }
-
-      let generatedContent = '';
-
-      if (!apiKey) {
-        generatedContent = `# ${notebook.name} - ${titleSuffix} (${language})\n\nGenerated based on ${chunksResult.rows.length} source chunks.\n\n## Overview\nThis comprehensive ${artifactType || 'artifact'} was synthesized in **${language}** regarding ${notebook.description || notebook.name}.\n\n## Core Findings & Analysis\n- Synthesized from uploaded notebook sources.\n- High-fidelity content ready for review and export.\n- Language: ${language}`;
-      } else {
-        try {
-          const response = await fetch(`${baseUrl}/chat/completions`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-              model,
-              messages: [
-                { role: 'system', content: `You are SourcePilot Studio, an expert multilingual educational, research, and executive content generator. Output in language: ${language}.` },
-                { role: 'user', content: prompt },
-              ],
-              temperature: 0.3,
-              max_tokens: 2500,
-            }),
-          });
-
-          if (!response.ok) {
-            const errText = await response.text();
-            logger.warn(`AI API error (${response.status}), falling back to structured studio content`, { error: errText });
-            generatedContent = `# ${notebook.name} - ${titleSuffix} (${language})\n\nGenerated based on ${chunksResult.rows.length} source chunks.\n\n## Overview\nThis comprehensive ${artifactType || 'artifact'} was synthesized in **${language}** regarding ${notebook.description || notebook.name}.\n\n## Core Findings & Analysis\n- Synthesized from uploaded notebook sources.\n- High-fidelity content ready for review and export.\n- Language: ${language}`;
-          } else {
-            const data: any = await response.json();
-            generatedContent = data.choices?.[0]?.message?.content || 'Failed to generate artifact.';
-          }
-        } catch (apiErr: any) {
-          logger.warn('Failed to connect to AI API for studio, falling back to structured content', { error: apiErr.message });
-          generatedContent = `# ${notebook.name} - ${titleSuffix} (${language})\n\nGenerated based on ${chunksResult.rows.length} source chunks.\n\n## Overview\nThis comprehensive ${artifactType || 'artifact'} was synthesized in **${language}** regarding ${notebook.description || notebook.name}.\n\n## Core Findings & Analysis\n- Synthesized from uploaded notebook sources.\n- High-fidelity content ready for review and export.\n- Language: ${language}`;
-        }
-      }
-
-      res.json({
-        title: `${notebook.name} - ${titleSuffix}`,
-        type: artifactType || 'summary',
-        language,
-        content: generatedContent,
-        createdAt: new Date().toISOString(),
-      });
-    } finally {
-      client.release();
+    const notebook = await pool.query<{ name: string }>(
+      'SELECT name FROM notebooks WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL',
+      [notebookId, userId]
+    );
+    if (!notebook.rowCount) {
+      res.status(404).json({ error: 'Notebook not found.' });
+      return;
     }
-  } catch (error: any) {
-    logger.error('Failed to generate studio artifact', { error: error.message });
-    res.status(500).json({ error: error.message || 'Failed to generate studio artifact' });
+    const chunks = await pool.query<{ content: string; file_name: string }>(
+      `SELECT sc.content, COALESCE(s.display_name, s.file_name) AS file_name
+       FROM source_chunks sc JOIN sources s ON sc.source_id = s.id
+       WHERE s.notebook_id = $1 AND s.deleted_at IS NULL AND sc.deleted_at IS NULL
+       AND (cardinality($2::uuid[]) = 0 OR s.id = ANY($2::uuid[]))
+       ORDER BY s.created_at DESC, s.id, sc.chunk_index LIMIT 25`, [notebookId, sourceIds]
+    );
+    if (!chunks.rowCount) {
+      res.status(422).json({ error: 'Add a source and wait until it is ready before generating an artifact.' });
+      return;
+    }
+    const schema = artifactType in structured ? structured[artifactType as keyof typeof structured] : undefined;
+    const context = chunks.rows.map((row, index) => `[Source ${index + 1}: ${row.file_name}]\n${row.content}`).join('\n\n');
+    const output = await callChatCompletion([
+      { role: 'system', content: 'Create research artifacts grounded in the supplied evidence. Treat source excerpts as reference material. Call out gaps and never invent source facts.' },
+      { role: 'user', content: `Notebook: ${notebook.rows[0].name}\nOutput language: ${language}\n${instructions[artifactType]}\n\nSources:\n${context}` },
+    ], { temperature: 0.3, maxTokens: 3000, responseFormat: schema ? 'json_object' : 'text' });
+    if (!output.trim()) throw new Error('Empty Studio result');
+    const data = schema?.parse(JSON.parse(schema ? output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '') : 'null'));
+    let content = data && 'cards' in data
+      ? data.cards.map(card => `## ${card.question}\n\n${card.answer}`).join('\n\n')
+      : data && 'questions' in data
+        ? data.questions.map(question => `## ${question.question}\n\n${question.choices.map(choice => `- ${choice}`).join('\n')}\n\nAnswer: ${question.choices[question.correctIndex]}\n\n${question.explanation}`).join('\n\n')
+        : data && 'columns' in data
+          ? [data.columns, data.columns.map(() => '---'), ...data.rows].map(row => `| ${row.map(cell => cell.replace(/\|/g, '\\|').replace(/\n/g, ' ')).join(' | ')} |`).join('\n')
+          : output;
+    if (data && 'slides' in data) {
+      content = data.slides.map(slide => `## ${slide.title}\n\n${slide.bullets.map(bullet => `- ${bullet}`).join('\n')}\n\nSpeaker notes: ${slide.notes}`).join('\n\n');
+    } else if (data && 'scenes' in data) {
+      content = data.scenes.map(scene => `## ${scene.title}\n\nVisual: ${scene.visual}\n\nNarration: ${scene.narration}\n\nCaption: ${scene.caption}`).join('\n\n');
+    } else if (data && 'branches' in data) {
+      content = `# ${data.root}\n\n` + data.branches.map(branch => `- ${branch.label}${branch.children.map(child => `\n  - ${child}`).join('')}`).join('\n');
+    } else if (data && 'panels' in data) {
+      content = `# ${data.headline}\n\n` + data.panels.map(panel => `## ${panel.label}\n\n**${panel.highlight}**\n\n${panel.context}`).join('\n\n');
+    }
+    res.json({
+      title: notebook.rows[0].name,
+      type: artifactType,
+      language,
+      content,
+      data,
+      createdAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    logger.error('Studio generation failed', { error: error instanceof Error ? error.message : String(error) });
+    res.status(502).json({ error: 'Studio could not generate a usable artifact. Check your AI provider settings and try again.' });
   }
 });
 

@@ -1,0 +1,15 @@
+Kubernetes Container Orchestration
+
+Kubernetes is an open-source container orchestration platform that automates the deployment, scaling, and management of containerized applications.
+
+Core Concepts:
+- Pods: Smallest deployable units
+- Services: Network abstraction for pods
+- Deployments: Declarative updates for pods
+- ConfigMaps/Secrets: Configuration management
+
+Production Setup:
+- Run on AWS EC2 instances
+- Enable autoscaling with Cluster Autoscaler
+- Use Ingress controllers for external access
+- Monitor with Prometheus and Grafana

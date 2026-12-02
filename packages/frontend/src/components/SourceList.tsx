@@ -1,315 +1,419 @@
-import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckSquare, ChevronDown, Copy, Ellipsis, ExternalLink, FileText, Globe, Image, Pencil, Search, Table2, Trash2, Video } from 'lucide-react';
 import api from '../lib/api';
-import { FileText, Globe, Filter, CheckSquare, Square, FileSpreadsheet, Image as ImageIcon, Trash2, AlertTriangle, X } from 'lucide-react';
+import { isAxiosError } from 'axios';
+import type { SourceTransfer } from './SourceUpload';
+import { useWebSocket } from '../hooks/useWebSocket';
+import { useAuthStore } from '../store/auth';
 
-interface SourceListProps {
-  notebookId: string;
-  onRefresh?: () => void;
+export interface NotebookSource {
+  id: string;
+  file_name: string;
+  file_type: string;
+  file_size?: number;
+  display_name?: string | null;
+  created_at?: string;
+  extraction_status: string;
+  status_reason?: string;
+  source_status?: string;
+  metadata_json?: string | Record<string, unknown>;
+}
+type SourceDetails = NotebookSource & { chunks: { chunk_index: number; content: string }[] };
+type SourceSummary = NotebookSource & { chunk_count: number };
+
+function metadata(source: NotebookSource): Record<string, unknown> {
+  try {
+    const parsed: unknown = typeof source.metadata_json === 'string' ? JSON.parse(source.metadata_json) : source.metadata_json;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+export function sourceTypeInfo(source: Pick<NotebookSource, 'file_type'>) {
+  const type = source.file_type ?? '';
+  if (type.includes('video')) return { label: 'Video', Icon: Video };
+  if (type.includes('html')) return { label: 'Web page', Icon: Globe };
+  if (type.includes('image')) return { label: 'Image', Icon: Image };
+  if (type.includes('sheet') || type.includes('csv')) return { label: 'Spreadsheet', Icon: Table2 };
+  return { label: type.includes('pdf') ? 'PDF' : 'Document', Icon: FileText };
+}
+export function formatSourceSize(bytes?: number) {
+  if (bytes == null) return '';
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+function sourceName(source: NotebookSource, meta: Record<string, unknown>) {
+  if (source.display_name) return source.display_name;
+  const isLink = source.file_type === 'text/html' || source.file_type === 'video/youtube';
+  const title = typeof meta.title === 'string' ? meta.title.trim() : '';
+  if (isLink && title) return title;
+  // Older uploads could have had their filename overwritten by the temporary storage name.
+  if (/^[0-9a-f-]{36}-\d{10,}$/i.test(source.file_name)) return title && title !== 'Untitled' ? title : 'Uploaded document';
+  return source.file_name;
+}
+const STATUS: Record<string, string> = { pending: 'Queued', uploading: 'Uploading', processing: 'Processing', completed: 'Ready', failed: 'Failed' };
+const FILTERS = {
+  all: 'All statuses', completed: 'Ready', uploading: 'Uploading', processing: 'Processing', failed: 'Failed',
+};
+
+const PROCESSING_STAGE: Record<string, string> = {
+  extracting: 'Extracting text',
+  preparing: 'Preparing document',
+  chunking: 'Generating passages',
+  embedding: 'Generating embeddings',
+  indexing: 'Indexing for AI Research',
+  retrying: 'Retrying automatically',
+};
+
+export function sourceStatusLabel(source: NotebookSource) {
+  return source.extraction_status === 'processing'
+    ? PROCESSING_STAGE[source.source_status ?? ''] ?? 'Processing'
+    : STATUS[source.extraction_status] ?? source.extraction_status;
 }
 
-export default function SourceList({ notebookId }: SourceListProps) {
+export function useNotebookSources(notebookId: string) {
   const queryClient = useQueryClient();
-  const [selectedSources, setSelectedSources] = useState<string[]>([]);
-  const [selectAll, setSelectAll] = useState(false);
-  const [filterActive, setFilterActive] = useState(false);
-  const [hoveredSourceId, setHoveredSourceId] = useState<string | null>(null);
-
-  // Confirmation dialog state
-  const [confirmModal, setConfirmModal] = useState<{
-    isOpen: boolean;
-    sourceIds: string[];
-    sourceNames: string[];
-  }>({
-    isOpen: false,
-    sourceIds: [],
-    sourceNames: [],
-  });
-
-  const [errorMsg, setErrorMsg] = useState('');
-
-  const { data: sources, isLoading, error } = useQuery({
-    queryKey: ['sources', notebookId],
-    queryFn: async () => {
-      const response = await api.get(`/notebooks/${notebookId}/sources`);
-      return response.data;
-    },
-  });
-
-  // Delete mutation
-  const deleteSourcesMutation = useMutation({
-    mutationFn: async (sourceIds: string[]) => {
-      if (sourceIds.length === 1) {
-        return api.delete(`/notebooks/${notebookId}/sources/${sourceIds[0]}`);
-      } else {
-        return api.delete(`/notebooks/${notebookId}/sources`, {
-          data: { sourceIds },
-        });
+  const token = useAuthStore(state => state.token);
+  const key = ['sources', notebookId];
+  const { isConnected } = useWebSocket(notebookId, message => {
+    if (message.type !== 'source_update' || !message.payload?.sourceId) return;
+    const { sourceId, stage, status } = message.payload;
+    // Stages update the existing list immediately. Terminal events refetch titles
+    // and messages which may have changed during processing.
+    if (status === 'processing') {
+      queryClient.setQueryData<NotebookSource[]>(key, list => list?.map(source =>
+        source.id === sourceId ? { ...source, extraction_status: status, source_status: stage } : source
+      ));
+    } else if (status === 'completed' || status === 'failed' || status === 'renamed' || status === 'removed') {
+      if (status === 'removed' && Array.isArray(message.payload.removedIds)) {
+        const removedIds: string[] = message.payload.removedIds;
+        queryClient.setQueryData<NotebookSource[]>(key, list => list?.filter(source => !removedIds.includes(source.id)));
+        void queryClient.invalidateQueries({ queryKey: ['notebooks'] });
       }
-    },
-    onSuccess: () => {
-      setSelectedSources([]);
-      setSelectAll(false);
-      setConfirmModal({ isOpen: false, sourceIds: [], sourceNames: [] });
-      queryClient.invalidateQueries({ queryKey: ['sources', notebookId] });
-    },
-    onError: (err: any) => {
-      setErrorMsg(err.response?.data?.error || 'Failed to delete source(s)');
-    },
+      void queryClient.invalidateQueries({ queryKey: key });
+    }
+  }, token ?? undefined);
+
+  useEffect(() => {
+    if (isConnected) void queryClient.invalidateQueries({ queryKey: ['sources', notebookId] });
+  }, [isConnected, notebookId, queryClient]);
+
+  return useQuery({
+    queryKey: key,
+    queryFn: async ({ signal }) => (await api.get<NotebookSource[]>(`/notebooks/${notebookId}/sources`, { signal })).data,
+    refetchInterval: query => query.state.data?.some(source => ['pending', 'processing'].includes(source.extraction_status))
+      ? (isConnected ? 25000 : 8000) : false,
   });
+}
 
-  const handleToggleSelectAll = () => {
-    if (selectAll) {
-      setSelectedSources([]);
-      setSelectAll(false);
-    } else if (sources) {
-      setSelectedSources(sources.map((s: any) => s.id));
-      setSelectAll(true);
-    }
-  };
+function SourceText({ source, notebookId }: { source: NotebookSource; notebookId: string }) {
+  const details = useQuery({
+    queryKey: ['source-preview', notebookId, source.id, source.extraction_status],
+    queryFn: async ({ signal }) => (await api.get<SourceDetails>(`/notebooks/${notebookId}/sources/${source.id}`, { signal })).data,
+  });
+  const technical = /\.(?:log|jsonl?|ya?ml|toml|ini|conf|cfg|sh|bash)$/i.test(source.file_name) ||
+    /(?:json|yaml|shellscript)$/.test(source.file_type);
+  if (details.isPending) return <p role="status">Loading preview…</p>;
+  if (details.isError) return <button className="work-button" onClick={() => void details.refetch()}>Retry preview</button>;
+  return details.data.chunks.length
+    ? details.data.chunks.map(chunk => <p className={technical ? 'technical-reading' : 'document-reading'} key={chunk.chunk_index}>{chunk.content}</p>)
+    : <p className="work-muted">No extracted text is available.</p>;
+}
 
-  const handleToggleSelect = (id: string) => {
-    if (selectedSources.includes(id)) {
-      const next = selectedSources.filter((sId) => sId !== id);
-      setSelectedSources(next);
-      setSelectAll(false);
-    } else {
-      const next = [...selectedSources, id];
-      setSelectedSources(next);
-      if (sources && next.length === sources.length) {
-        setSelectAll(true);
-      }
-    }
-  };
+function Preview({ source, notebookId, showText, onToggleText }: {
+  source: NotebookSource;
+  notebookId: string;
+  showText: boolean;
+  onToggleText: () => void;
+}) {
+  const summary = useQuery({
+    queryKey: ['source-summary', notebookId, source.id, source.extraction_status],
+    queryFn: async ({ signal }) => (await api.get<SourceSummary>(
+      `/notebooks/${notebookId}/sources/${source.id}`, { params: { summaryOnly: true }, signal }
+    )).data,
+  });
+  const [copyStatus, setCopyStatus] = useState('Copy ID');
+  const meta = metadata(source);
+  const url = typeof meta.url === 'string' ? meta.url : source.file_name;
+  const link = /^https?:\/\//i.test(url) ? url : undefined;
+  const date = source.created_at ? new Date(source.created_at) : undefined;
+  const uploadDate = date && Number.isFinite(date.getTime()) ? date.toLocaleDateString(undefined, { dateStyle: 'medium' }) : 'Unavailable';
 
-  const getSourceIcon = (fileType: string) => {
-    if (fileType?.includes('url') || fileType?.includes('web') || fileType?.includes('html')) return <Globe style={{ width: '14px', height: '14px', color: 'var(--accent-color)' }} />;
-    if (fileType?.includes('csv') || fileType?.includes('xlsx') || fileType?.includes('sheet')) return <FileSpreadsheet style={{ width: '14px', height: '14px', color: '#059669' }} />;
-    if (fileType?.includes('png') || fileType?.includes('jpg') || fileType?.includes('jpeg') || fileType?.includes('webp') || fileType?.includes('image')) return <ImageIcon style={{ width: '14px', height: '14px', color: '#d97706' }} />;
-    return <FileText style={{ width: '14px', height: '14px', color: 'var(--text-secondary)' }} />;
-  };
-
-  if (isLoading) {
-    return <div className="loading" style={{ padding: '16px', fontFamily: 'var(--font-ui)' }}>Loading sources...</div>;
-  }
-
-  if (error) {
-    return <div className="error" style={{ margin: '12px', fontFamily: 'var(--font-ui)' }}>Failed to load sources</div>;
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontFamily: 'var(--font-ui)' }}>
-      {errorMsg && (
-        <div className="error" style={{ fontSize: '12px', margin: '0 0 8px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>{errorMsg}</span>
-          <button onClick={() => setErrorMsg('')} style={{ background: 'transparent', border: 'none', color: 'inherit', cursor: 'pointer', padding: 0 }}>
-            <X style={{ width: '12px', height: '12px' }} />
-          </button>
-        </div>
-      )}
-
-      {/* Source-list toolbar with filter icon, Select all, and Bulk Delete */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 2px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            type="button"
-            onClick={handleToggleSelectAll}
-            style={{ background: 'transparent', border: 'none', padding: '2px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)', fontSize: '12px', fontFamily: 'var(--font-ui)' }}
-            title={selectAll ? 'Deselect all' : 'Select all'}
-          >
-            {selectAll ? <CheckSquare style={{ width: '14px', height: '14px', color: 'var(--accent-color)' }} /> : <Square style={{ width: '14px', height: '14px' }} />}
-            <span>Select all</span>
-          </button>
-
-          {selectedSources.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                const names = sources
-                  ?.filter((s: any) => selectedSources.includes(s.id))
-                  .map((s: any) => s.file_name) || [];
-                setConfirmModal({
-                  isOpen: true,
-                  sourceIds: selectedSources,
-                  sourceNames: names,
-                });
-              }}
-              style={{
-                background: 'rgba(220, 38, 38, 0.1)',
-                color: '#f87171',
-                border: '1px solid rgba(220, 38, 38, 0.3)',
-                borderRadius: '4px',
-                padding: '2px 8px',
-                fontSize: '11px',
-                fontFamily: 'var(--font-ui)',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontWeight: 500,
-              }}
-              title="Delete selected sources"
-            >
-              <Trash2 style={{ width: '12px', height: '12px' }} />
-              Delete ({selectedSources.length})
-            </button>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <button
-            type="button"
-            onClick={() => setFilterActive(!filterActive)}
-            style={{ background: filterActive ? 'var(--bg-tertiary)' : 'transparent', border: '1px solid var(--border-color)', borderRadius: '4px', padding: '4px', cursor: 'pointer', color: filterActive ? 'var(--accent-color)' : 'var(--text-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            title="Filter sources"
-          >
-            <Filter style={{ width: '14px', height: '14px' }} />
-          </button>
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontFamily: 'var(--font-ui)' }}>{sources?.length || 0} sources</span>
-        </div>
-      </div>
-
-      {sources && sources.length > 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          {sources.map((source: any) => {
-            const isSelected = selectedSources.includes(source.id);
-            const isHovered = hoveredSourceId === source.id;
-            return (
-              <div
-                key={source.id}
-                onMouseEnter={() => setHoveredSourceId(source.id)}
-                onMouseLeave={() => setHoveredSourceId(null)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '10px',
-                  padding: '8px 10px',
-                  background: 'var(--card-bg)',
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  transition: 'background-color 0.15s ease, border-color 0.15s ease',
-                  fontFamily: 'var(--font-ui)',
-                }}
-                onClick={() => handleToggleSelect(source.id)}
-              >
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleToggleSelect(source.id);
-                  }}
-                  style={{ background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', color: isSelected ? 'var(--accent-color)' : 'var(--text-muted)' }}
-                >
-                  {isSelected ? <CheckSquare style={{ width: '14px', height: '14px' }} /> : <Square style={{ width: '14px', height: '14px' }} />}
-                </button>
-
-                <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  {getSourceIcon(source.file_type)}
-                </div>
-
-                <div style={{ flex: 1, minWidth: '0', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                  <span
-                    style={{ fontSize: '13px', fontWeight: 500, fontFamily: 'var(--font-ui)', color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    title={source.file_name}
-                  >
-                    {source.file_name}
-                  </span>
-                  <span style={{ fontSize: '11px', fontFamily: 'var(--font-ui)', color: 'var(--text-muted)' }}>
-                    {source.file_type || 'document'} · {source.extraction_status}
-                  </span>
-                </div>
-
-                {/* Delete button on hover / touch */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setConfirmModal({
-                      isOpen: true,
-                      sourceIds: [source.id],
-                      sourceNames: [source.file_name],
-                    });
-                  }}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    padding: '4px',
-                    cursor: 'pointer',
-                    display: isHovered || isSelected ? 'flex' : 'none',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'var(--text-muted)',
-                    borderRadius: '4px',
-                    transition: 'color 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = '#f87171')}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
-                  title="Delete source"
-                  aria-label="Delete source"
-                >
-                  <Trash2 style={{ width: '14px', height: '14px' }} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px', fontFamily: 'var(--font-ui)', background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: '8px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-          <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'var(--bg-tertiary)', border: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
-            <FileText style={{ width: '18px', height: '18px' }} />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>No sources yet</span>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Upload documents or add web URLs above to get started.</span>
-          </div>
-        </div>
-      )}
-
-      {/* Confirmation Dialog Modal */}
-      {confirmModal.isOpen && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.6)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, padding: '16px' }}>
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border-color)', borderRadius: '12px', width: '100%', maxWidth: '400px', padding: '24px', boxShadow: 'var(--shadow-md)', display: 'flex', flexDirection: 'column', gap: '16px', fontFamily: 'var(--font-ui)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div style={{ width: '36px', height: '36px', borderRadius: '50%', background: 'rgba(220, 38, 38, 0.1)', color: '#f87171', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <AlertTriangle style={{ width: '18px', height: '18px' }} />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0, color: 'var(--text-primary)' }}>
-                  {confirmModal.sourceIds.length === 1 ? 'Delete source?' : `Delete ${confirmModal.sourceIds.length} sources?`}
-                </h3>
-                <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>This action cannot be undone.</span>
-              </div>
-            </div>
-
-            <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border-color)', borderRadius: '6px', padding: '10px 12px', maxHeight: '120px', overflowY: 'auto', fontSize: '13px', color: 'var(--text-primary)' }}>
-              {confirmModal.sourceNames.map((name, i) => (
-                <div key={i} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '2px 0' }}>
-                  • {name}
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
-              <button
-                type="button"
-                onClick={() => setConfirmModal({ isOpen: false, sourceIds: [], sourceNames: [] })}
-                style={{ background: 'var(--bg-tertiary)', color: 'var(--text-primary)', border: '1px solid var(--border-color)', padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleteSourcesMutation.isPending}
-                onClick={() => deleteSourcesMutation.mutate(confirmModal.sourceIds)}
-                style={{ background: '#dc2626', color: '#ffffff', border: 'none', padding: '6px 14px', borderRadius: '6px', fontSize: '13px', fontWeight: 500, cursor: deleteSourcesMutation.isPending ? 'not-allowed' : 'pointer' }}
-              >
-                {deleteSourcesMutation.isPending ? 'Deleting...' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+  return <div className="source-preview">
+    <dl className="source-detail-grid">
+      <dt>Filename</dt><dd>{source.file_name}</dd>
+      <dt>Type</dt><dd>{sourceTypeInfo(source).label}</dd>
+      <dt>Size</dt><dd>{formatSourceSize(source.file_size) || 'Unavailable'}</dd>
+      <dt>Added</dt><dd>{uploadDate}</dd>
+      <dt>Status</dt><dd>{sourceStatusLabel(source)}</dd>
+      {summary.data && <><dt>Indexed passages</dt><dd>{summary.data.chunk_count}</dd></>}
+      {typeof meta.pages === 'number' && <><dt>Pages</dt><dd>{meta.pages}</dd></>}
+      {typeof meta.channel === 'string' && <><dt>Channel</dt><dd>{meta.channel}</dd></>}
+      {typeof meta.duration === 'number' && <><dt>Duration</dt><dd>{Math.floor(meta.duration / 60)}:{String(Math.floor(meta.duration % 60)).padStart(2, '0')}</dd></>}
+      {typeof meta.tablesCount === 'number' && <><dt>Tables</dt><dd>{meta.tablesCount}</dd></>}
+      {typeof meta.extractionMethod === 'string' && <><dt>Extraction</dt><dd>{meta.extractionMethod}</dd></>}
+    </dl>
+    {source.status_reason && source.extraction_status !== 'completed' && <p data-error={source.extraction_status === 'failed'}>{source.status_reason}</p>}
+    {Array.isArray(meta.tags) && <p>Tags · {meta.tags.filter(tag => typeof tag === 'string').slice(0, 5).join(', ')}</p>}
+    {Array.isArray(meta.warnings) && meta.warnings.length > 0 && <p>{meta.warnings.filter(item => typeof item === 'string').join('; ')}</p>}
+    <div className="work-actions">
+      {link && <a className="work-button" href={link} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Original</a>}
+      <button className="work-button" type="button" onClick={async () => {
+        try { await navigator.clipboard.writeText(source.id); setCopyStatus('Copied'); } catch { setCopyStatus('Copy failed'); }
+      }}><Copy size={14} /> {copyStatus}</button>
     </div>
-  );
+    <button className="source-preview-toggle" type="button" aria-expanded={showText} onClick={onToggleText}>Extracted text <ChevronDown size={14} /></button>
+    {showText && <div className="source-extracted-text"><SourceText source={source} notebookId={notebookId} /></div>}
+  </div>;
+}
+
+function SourceActions({ name, onView, onRename, onRemove }: {
+  name: string;
+  onView: () => void;
+  onRename?: () => void;
+  onRemove?: () => void;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const element = menu.current;
+    const button = trigger.current;
+    if (!element || !button) return;
+    element.setAttribute('popover', 'auto');
+    button.setAttribute('popovertarget', id);
+    const sync = () => {
+      const showing = element.matches(':popover-open');
+      setOpen(showing);
+      if (!showing) return;
+      const anchor = button.getBoundingClientRect();
+      const { width, height } = element.getBoundingClientRect();
+      element.style.left = `${Math.max(8, Math.min(window.innerWidth - width - 8, anchor.right - width))}px`;
+      element.style.top = `${anchor.bottom + height + 8 <= window.innerHeight ? anchor.bottom + 4 : Math.max(8, anchor.top - height - 4)}px`;
+      element.querySelector('button')?.focus({ preventScroll: true });
+    };
+    element.addEventListener('toggle', sync);
+    return () => element.removeEventListener('toggle', sync);
+  }, [id]);
+
+  function close(restoreFocus = false) {
+    if (menu.current?.matches(':popover-open')) menu.current.hidePopover();
+    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss() { close(); }
+    window.addEventListener('resize', dismiss);
+    window.addEventListener('scroll', dismiss, true);
+    return () => {
+      window.removeEventListener('resize', dismiss);
+      window.removeEventListener('scroll', dismiss, true);
+    };
+  }, [open]);
+
+  return <>
+    <button ref={trigger} className="work-button work-icon-button source-row-actions" type="button" aria-label={`Actions for ${name}`}
+      aria-expanded={open} aria-controls={id}><Ellipsis size={17} aria-hidden="true" /></button>
+    <div ref={menu} id={id} className="source-action-popover" role="group" aria-label={`Actions for ${name}`}
+      onKeyDown={event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close(true);
+        }
+      }}>
+      <button type="button" onClick={() => { close(true); onView(); }}><FileText size={15} /> View resource</button>
+      {onRename && <button type="button" onClick={() => { close(true); onRename(); }}><Pencil size={15} /> Rename resource</button>}
+      {onRemove && <button type="button" className="source-remove-action" onClick={() => { close(true); onRemove(); }}><Trash2 size={15} /> Remove from notebook</button>}
+    </div>
+  </>;
+}
+
+type ManagementAction = { type: 'rename'; id: string; name: string } |
+  { type: 'remove'; ids: string[]; name?: string };
+
+function matchesSearch(name: string, query: string) {
+  return name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+}
+
+export default function SourceList({ notebookId, selected = [], onSelect, onRemoved, sources, transfers = [] }: {
+  notebookId: string;
+  sources: ReturnType<typeof useNotebookSources>;
+  selected?: string[];
+  onSelect?: (id: string) => void;
+  onRemoved?: (ids: string[]) => void;
+  transfers?: SourceTransfer[];
+}) {
+  const queryClient = useQueryClient();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dialogTitleId = useId();
+  const manageButton = useRef<HTMLButtonElement>(null);
+  const submitting = useRef(false);
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<keyof typeof FILTERS>('all');
+  const [preview, setPreview] = useState<{ id: string; text: boolean }>();
+  const [managing, setManaging] = useState(false);
+  const [removalSelection, setRemovalSelection] = useState<string[]>([]);
+  const [action, setAction] = useState<ManagementAction>();
+  const [nameInput, setNameInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const current = sources.data ?? [];
+  const items = current.filter(source => {
+    const status = source.extraction_status === 'pending' ? 'processing' : source.extraction_status;
+    return (filter === 'all' || status === filter) &&
+      [source.file_name, sourceName(source, metadata(source))].some(name => matchesSearch(name, search));
+  });
+  const pickedIds = removalSelection.filter(id => current.some(source => source.id === id));
+  const activeTransfers = transfers.filter(file => (filter === 'all' || filter === 'uploading') && matchesSearch(file.name, search));
+
+  useEffect(() => {
+    if (action && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [action]);
+
+  function promptAction(next: ManagementAction) {
+    setError('');
+    setNotice('');
+    if (next.type === 'rename') setNameInput(next.name);
+    setAction(next);
+  }
+
+  async function confirm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!action || submitting.current) return;
+    submitting.current = true;
+    setError('');
+    setBusy(true);
+    try {
+      const endpoint = `/notebooks/${notebookId}/sources`;
+      const key = ['sources', notebookId];
+      if (action.type === 'rename') {
+        const { data } = await api.patch<{ display_name: string }>(`${endpoint}/${action.id}`, { name: nameInput.trim() });
+        await queryClient.cancelQueries({ queryKey: key });
+        queryClient.setQueryData<NotebookSource[]>(key, list => list?.map(source =>
+          source.id === action.id ? { ...source, display_name: data.display_name } : source));
+        setNotice('Resource renamed.');
+      } else {
+        const { data } = await api.delete<{ removedIds: string[]; deletedCount: number }>(
+          endpoint, { data: { sourceIds: action.ids } }
+        );
+        await queryClient.cancelQueries({ queryKey: key });
+        queryClient.setQueryData<NotebookSource[]>(key, list => list?.filter(source => !data.removedIds.includes(source.id)));
+        setRemovalSelection(selection => selection.filter(id => !action.ids.includes(id)));
+        setPreview(currentPreview => currentPreview && data.removedIds.includes(currentPreview.id) ? undefined : currentPreview);
+        onRemoved?.(data.removedIds);
+        void queryClient.invalidateQueries({ queryKey: ['notebooks'] });
+        void queryClient.invalidateQueries({ queryKey: ['notebook', notebookId] });
+        setNotice(data.deletedCount === 0 ? 'Those resources were already removed.' :
+          `${data.deletedCount} ${data.deletedCount === 1 ? 'resource' : 'resources'} removed from this notebook.`);
+      }
+      void queryClient.invalidateQueries({ queryKey: key });
+      dialog.current?.close();
+      if (action.type === 'remove') manageButton.current?.focus({ preventScroll: true });
+    } catch (err) {
+      const message = isAxiosError(err) ? err.response?.data?.error : undefined;
+      setError(typeof message === 'string' ? message : 'Could not save the change. Try again.');
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <section className="notebook-sources-list" aria-label="Notebook source list">
+    <div className="source-filter">
+      <label><Search size={15} aria-hidden="true" /><input type="search" aria-label="Search sources" placeholder="Search filenames" value={search} onChange={event => setSearch(event.target.value)} /></label>
+      <select aria-label="Filter sources by status" value={filter} onChange={event => setFilter(event.target.value as keyof typeof FILTERS)}>
+        {Object.entries(FILTERS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </div>
+    {onSelect && <div className="source-selection">
+      <span role="status">{selected.length} selected for Studio</span>
+      <button ref={manageButton} className="work-button source-manage-button" type="button" aria-pressed={managing}
+        onClick={() => { setManaging(!managing); setRemovalSelection([]); }}>
+        <CheckSquare size={14} aria-hidden="true" /> {managing ? 'Done' : 'Manage'}
+      </button>
+    </div>}
+    {managing && <div className="source-bulk-controls">
+      <span role="status">{pickedIds.length} selected for removal</span>
+      <div>
+        <button className="work-button work-danger" type="button" disabled={!pickedIds.length}
+          onClick={() => promptAction({ type: 'remove', ids: pickedIds })}>Remove selected</button>
+        <button className="work-button" type="button" disabled={!pickedIds.length} onClick={() => setRemovalSelection([])}>Clear selection</button>
+      </div>
+    </div>}
+    {notice && <p className="source-list-notice" role="status">{notice}</p>}
+    {sources.isPending ? <p className="work-muted" role="status">Loading sources…</p> : sources.isError && !sources.data ? <div className="work-error" role="alert">
+      <p>Sources could not load.</p><button className="work-button" onClick={() => void sources.refetch()}>Retry</button>
+    </div> : !items.length && !activeTransfers.length ? <div className="work-empty compact"><FileText size={22} /><p>{search || filter !== 'all' ? 'No matching sources.' : 'No sources in this notebook yet.'}</p></div> : null}
+    {(items.length > 0 || activeTransfers.length > 0) && <ul className="source-rows">
+      {activeTransfers.map(file => {
+        const { Icon, label } = sourceTypeInfo({ file_type: file.type });
+        return <li className="source-row source-row-transfer" key={file.key}>
+          <div className="source-row-main">
+            <span className="source-type-icon"><Icon size={16} aria-hidden="true" /></span>
+            <div className="source-row-text"><strong title={file.name}>{file.name}</strong><small>{[label, formatSourceSize(file.size)].filter(Boolean).join(' · ')}</small></div>
+            <span className="source-state" data-state="uploading">{file.progress === 100 ? 'Confirming' : 'Uploading'}</span>
+          </div>
+          <progress max={100} value={file.progress ?? undefined} aria-label={`Upload progress for ${file.name}`} />
+        </li>;
+      })}
+      {items.map(source => {
+        const { Icon, label } = sourceTypeInfo(source);
+        const name = sourceName(source, metadata(source));
+        const expanded = source.id === preview?.id;
+        const ready = source.extraction_status === 'completed';
+        const checked = (managing ? pickedIds : selected).includes(source.id);
+        return <li className="source-row" key={source.id} data-selected={checked} data-removal={managing}>
+          <div className="source-row-main">
+            {onSelect && <label className="source-row-check"><input type="checkbox" aria-label={managing ? `Select ${name} for removal` : `Use ${name} in Studio`}
+              title={managing ? 'Select for removal' : ready ? 'Use in Studio' : 'Available when processing finishes'}
+              checked={checked} disabled={!managing && !ready} onChange={() => {
+                if (managing) setRemovalSelection(list => checked ? list.filter(id => id !== source.id) : [...list, source.id]);
+                else onSelect(source.id);
+              }} /></label>}
+            <button className="source-row-open" type="button" title={name} aria-label={`Details for ${name}`} aria-expanded={expanded}
+              onClick={() => setPreview(expanded ? undefined : { id: source.id, text: false })}>
+              <span className="source-type-icon"><Icon size={16} aria-hidden="true" /></span>
+              <span className="source-row-text"><strong>{name}</strong><small>{[label, formatSourceSize(source.file_size)].filter(Boolean).join(' · ')}</small></span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+            <SourceActions name={name} onView={() => setPreview({ id: source.id, text: true })}
+              onRename={onSelect ? () => promptAction({ type: 'rename', id: source.id, name }) : undefined}
+              onRemove={onSelect ? () => promptAction({ type: 'remove', ids: [source.id], name }) : undefined} />
+          </div>
+          <span className="source-state" data-state={source.extraction_status}>{sourceStatusLabel(source)}</span>
+          {expanded && <Preview notebookId={notebookId} source={source} showText={preview.text}
+            onToggleText={() => setPreview({ id: source.id, text: !preview.text })} />}
+        </li>;
+      })}
+    </ul>}
+
+    {onSelect && <dialog ref={dialog} className="source-manage-dialog" aria-labelledby={dialogTitleId}
+      onCancel={event => { if (busy) event.preventDefault(); }} onClose={() => setAction(undefined)}>
+      {action && <form onSubmit={confirm}>
+        <h2 id={dialogTitleId}>{action.type === 'rename' ? 'Rename resource' : action.ids.length === 1 ? 'Remove resource?' : 'Remove selected resources?'}</h2>
+        {action.type === 'rename' ? <label>Resource name<input required autoFocus maxLength={255} value={nameInput} disabled={busy}
+          onChange={event => setNameInput(event.target.value)} /></label>
+          : <p>{action.name ? <strong>{action.name}</strong> : `${action.ids.length} selected ${action.ids.length === 1 ? 'resource' : 'resources'}`} will be removed from this notebook and its future AI Research results. Copies in other notebooks will remain available.</p>}
+        {action.type === 'remove' && action.ids.length > 1 && <ul className="source-removal-names">
+          {current.filter(source => action.ids.includes(source.id)).map(source =>
+            <li key={source.id}>{sourceName(source, metadata(source))}</li>)}
+        </ul>}
+        {error && <p className="source-management-error" role="alert">{error}</p>}
+        <div className="work-actions">
+          <button className="work-button" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
+          <button className={`work-button ${action.type === 'rename' ? 'work-primary' : 'work-danger'}`} type="submit"
+            disabled={busy || (action.type === 'rename' && !nameInput.trim())}>
+            {action.type === 'rename' ? (busy ? 'Saving…' : 'Save name') : (busy ? 'Removing…' : 'Remove from notebook')}
+          </button>
+        </div>
+      </form>}
+    </dialog>}
+  </section>;
 }

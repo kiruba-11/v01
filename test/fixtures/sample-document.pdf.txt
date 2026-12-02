@@ -1,0 +1,26 @@
+PostgreSQL with pgvector Extension
+
+PostgreSQL is a powerful open-source relational database system. The pgvector extension adds support for vector similarity search, enabling the storage and querying of high-dimensional embeddings.
+
+Key Features:
+- Vector similarity search using cosine distance
+- Support for IVFFlat and HNSW indexes
+- Integration with existing PostgreSQL features
+- Compatible with embedding models like text-embedding-3-small
+
+Usage Example:
+CREATE EXTENSION vector;
+CREATE TABLE embeddings (id serial PRIMARY KEY, content text, embedding vector(1536));
+CREATE INDEX ON embeddings USING hnsw (embedding vector_cosine_ops);
+
+Performance Considerations:
+- HNSW indexes provide fast approximate nearest neighbor search
+- ef_construction parameter controls index build quality vs speed
+- m parameter controls graph connectivity
+- For 1536-dimensional vectors, m=16 and ef_construction=64 are recommended
+
+Integration with Application:
+The system uses a Node.js Express backend that connects to PostgreSQL using the pg library. Vector embeddings are generated using OpenAI's text-embedding-3-small model (1536 dimensions) and stored in the embeddings table.
+
+Deployment:
+Kubernetes clusters run on AWS EC2 instances with autoscaling enabled for production workloads. The system uses Redis for caching and session management across distributed services.

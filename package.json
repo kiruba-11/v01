@@ -24,6 +24,11 @@
     "test": "npm run test --workspaces --if-present",
     "test:local": "npm run test --workspaces --if-present",
     "test:focused": "npm run test:focused --workspaces --if-present",
+    "test:qa": "npm run test:qa -w packages/backend",
+    "test:benchmark": "npm run test:benchmark -w packages/backend",
+    "test:retrieval": "npm run test:retrieval -w packages/backend",
+    "test:answer-quality": "npm run test:answer-quality -w packages/backend",
+    "test:provider-dashboard": "npm run test:provider-dashboard -w packages/backend",
     "lint": "npm run lint --workspaces --if-present",
     "type-check": "npm run type-check --workspaces --if-present",
     "db:migrate": "npm run db:migrate -w packages/backend",
@@ -32,6 +37,11 @@
     "check:pr": "npm run check:fast && npm run test"
   },
   "devDependencies": {
+    "eslint-plugin-react": "^7.37.5",
     "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "@types/ws": "^8.18.2",
+    "ws": "^8.23.1"
   }
 }

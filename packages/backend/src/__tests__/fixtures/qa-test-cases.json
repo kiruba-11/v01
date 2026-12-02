@@ -1,0 +1,111 @@
+{
+  "testCases": [
+    {
+      "id": "qa-001",
+      "question": "What is the architecture of SourcePilot?",
+      "expectedAnswer": "SourcePilot follows a layered architecture with Domain Layer, Provider Adapters, Application Workflows, and CLI/MCP Adapters.",
+      "expectedCitations": ["sample-technical-doc.md"],
+      "category": "architecture"
+    },
+    {
+      "id": "qa-002",
+      "question": "What AI providers are supported?",
+      "expectedAnswer": "Supported providers include Anthropic, OpenAI, Ollama, OmniRoute, NVIDIA, and Gemini.",
+      "expectedCitations": ["sample-technical-doc.md"],
+      "category": "providers"
+    },
+    {
+      "id": "qa-003",
+      "question": "What are the health check endpoints?",
+      "expectedAnswer": "Health check endpoints include /api/v1/health/live, /api/v1/health/ready, /api/v1/health/ai, and /api/v1/health/detailed.",
+      "expectedCitations": ["sample-technical-doc.md"],
+      "category": "health"
+    },
+    {
+      "id": "qa-004",
+      "question": "How does the RAG pipeline work?",
+      "expectedAnswer": "The RAG pipeline consists of chunking, embedding, retrieval (hybrid vector + keyword search with RRF), reranking (cross-encoder), and generation (LLM with citations).",
+      "expectedCitations": ["sample-technical-doc.md"],
+      "category": "rag"
+    },
+    {
+      "id": "qa-005",
+      "question": "What are the standardized error codes?",
+      "expectedAnswer": "Standardized error codes are VALIDATION_ERROR (400), AUTH_FAILURE (401), NOT_FOUND (404), RATE_LIMITED (429), and INTERNAL_ERROR (500).",
+      "expectedCitations": ["sample-technical-doc.md"],
+      "category": "errors"
+    },
+    {
+      "id": "qa-006",
+      "question": "What is the rate limit for chat endpoints?",
+      "expectedAnswer": "Chat endpoints have a rate limit of 10 requests per minute per user.",
+      "expectedCitations": ["sample-technical-doc.md"],
+      "category": "rate-limit"
+    },
+    {
+      "id": "qa-007",
+      "question": "How do I authenticate to the API?",
+      "expectedAnswer": "Authentication requires a Bearer token in the Authorization header: 'Authorization: Bearer <jwt_token>'.",
+      "expectedCitations": ["sample-api-docs.md"],
+      "category": "auth"
+    },
+    {
+      "id": "qa-008",
+      "question": "What file formats are supported for source uploads?",
+      "expectedAnswer": "Supported formats are PDF, DOCX, TXT, MD, CSV, XLSX, and JSON.",
+      "expectedCitations": ["sample-api-docs.md"],
+      "category": "sources"
+    },
+    {
+      "id": "qa-009",
+      "question": "How does streaming work in the chat endpoint?",
+      "expectedAnswer": "Streaming uses Server-Sent Events (SSE) with event types: start (with citations), token (content chunks), and end (with messageId, followUps, reliability).",
+      "expectedCitations": ["sample-api-docs.md"],
+      "category": "streaming"
+    },
+    {
+      "id": "qa-010",
+      "question": "What environment variables configure the AI provider?",
+      "expectedAnswer": "Key variables: AI_PROVIDER, AI_MODEL, ANTHROPIC_API_KEY, OPENAI_API_KEY, OLLAMA_BASE_URL, DATABASE_URL, PORT, NODE_ENV.",
+      "expectedCitations": ["sample-technical-doc.md"],
+      "category": "config"
+    }
+  ],
+  "retrievalTestCases": [
+    {
+      "id": "retrieval-001",
+      "query": "SourcePilot architecture layers",
+      "expectedRelevantDocs": ["sample-technical-doc.md"],
+      "expectedTopK": 3,
+      "category": "architecture"
+    },
+    {
+      "id": "retrieval-002",
+      "query": "AI providers supported",
+      "expectedRelevantDocs": ["sample-technical-doc.md"],
+      "expectedTopK": 3,
+      "category": "providers"
+    },
+    {
+      "id": "retrieval-003",
+      "query": "health check endpoints live ready ai detailed",
+      "expectedRelevantDocs": ["sample-technical-doc.md"],
+      "expectedTopK": 3,
+      "category": "health"
+    },
+    {
+      "id": "retrieval-004",
+      "query": "RAG pipeline chunking embedding retrieval reranking generation",
+      "expectedRelevantDocs": ["sample-technical-doc.md"],
+      "expectedTopK": 3,
+      "category": "rag"
+    },
+    {
+      "id": "retrieval-005",
+      "query": "error codes validation auth not_found rate_limited internal",
+      "expectedRelevantDocs": ["sample-technical-doc.md"],
+      "expectedTopK": 3,
+      "category": "errors"
+    }
+  ]
+}

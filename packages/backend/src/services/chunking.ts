@@ -2,7 +2,7 @@ import { createLogger } from '../utils/logger.js';
 
 const logger = createLogger('chunking');
 
-interface Chunk {
+export interface Chunk {
   content: string;
   location?: Record<string, any>;
 }

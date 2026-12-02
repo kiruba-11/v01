@@ -1,5 +1,6 @@
-import { callChatCompletion } from './aiClient.js';
+import { callChatCompletion, callChatCompletionStream } from './aiClient.js';
 import { generateEmbedding } from './aiClient.js';
 import { resolveAIConfig } from './config.js';
 
-export { callChatCompletion, generateEmbedding, resolveAIConfig };
+export { callChatCompletion, callChatCompletionStream, generateEmbedding, resolveAIConfig };
+export { generateConversationTitle } from './titleGenerator.js';

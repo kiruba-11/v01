@@ -1,0 +1,10 @@
+System Architecture Overview
+
+The system uses PostgreSQL 15 with pgvector 0.5.1 for vector storage.
+Kubernetes clusters run on AWS EC2 with autoscaling.
+Redis provides caching layer.
+
+Key metrics:
+- Vector dimension: 1536
+- Index type: HNSW
+- Query latency: <50ms

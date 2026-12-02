@@ -1,4 +1,4 @@
-export type AIProviderType = 'omniroute' | 'ollama' | 'nvidia' | 'anthropic' | 'openai' | 'gemini' | 'openai-compatible' | 'auto';
+export type AIProviderType = 'omniroute' | 'ollama' | 'nvidia' | 'anthropic' | 'openai' | 'gemini' | 'openai-compatible' | 'freellmapi' | 'auto';
 
 export interface AIProviderConfig {
   provider: AIProviderType;
@@ -10,6 +10,13 @@ export interface AIProviderConfig {
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  images?: ChatImage[];
+}
+
+export interface ChatImage {
+  type: 'base64' | 'url';
+  data: string; // base64 string or URL
+  mimeType?: string; // e.g., 'image/jpeg', 'image/png'
 }
 
 export interface ChatOptions {

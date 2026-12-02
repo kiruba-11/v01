@@ -3,6 +3,7 @@ import { getPool } from '../db/init.js';
 import { createLogger } from '../utils/logger.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '../utils/jwtSecret.js';
 import { z } from 'zod';
 
 const router = Router();
@@ -45,7 +46,7 @@ router.post('/register', async (req: Request, res: Response) => {
       const user = result.rows[0];
 
       // Generate token
-      const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET || 'secret', {
+      const token = jwt.sign({ userId: user.id }, getJwtSecret(), {
         expiresIn: '7d',
       });
 
@@ -83,7 +84,7 @@ router.post('/login', async (req: Request, res: Response) => {
       }
 
       // Generate token
-      const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET || 'secret', {
+      const token = jwt.sign({ userId: user.id }, getJwtSecret(), {
         expiresIn: '7d',
       });
 

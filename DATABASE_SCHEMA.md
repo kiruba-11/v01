@@ -40,30 +40,35 @@ CREATE TABLE notebooks (
 ```
 
 **Purpose**: Group documents and conversations by notebook
-**Indexes**: owner_id
-**Relations**: 1 notebook → many sources, conversations
+**Indexes**: owner_id, owner_id + deleted_at
+**Relations**: 1 notebook → many sources, conversations, notes, artifacts, research_jobs, shared_links
 
 ### sources
 
 ```sql
 CREATE TABLE sources (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  notebook_id UUID NOT NULL REFERENCES sources(id),
+  notebook_id UUID NOT NULL REFERENCES notebooks(id),
   file_name VARCHAR(255) NOT NULL,
   file_type VARCHAR(50),
   file_size INTEGER,
   file_hash VARCHAR(255),
   content_preview TEXT,
+  source_status VARCHAR(50) DEFAULT 'completed',
+  status_reason TEXT,
+  metadata_json JSONB,
   extraction_status VARCHAR(50) DEFAULT 'pending',
+  language VARCHAR(50) DEFAULT 'auto',
+  detected_language VARCHAR(50),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   deleted_at TIMESTAMP
 );
 ```
 
-**Purpose**: Store uploaded documents
+**Purpose**: Store uploaded documents and imported sources
 **Extraction Status**: pending, processing, completed, failed
-**Indexes**: notebook_id, file_hash
+**Indexes**: notebook_id, file_hash, notebook_id + extraction_status
 **Relations**: 1 source → many chunks, citations
 
 ### source_chunks
@@ -75,7 +80,9 @@ CREATE TABLE source_chunks (
   chunk_index INTEGER NOT NULL,
   content TEXT NOT NULL,
   location_metadata JSONB,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  embedding vector(1536),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TIMESTAMP
 );
 ```
 
@@ -90,7 +97,8 @@ CREATE TABLE source_chunks (
   "end_offset": 2048
 }
 ```
-**Indexes**: source_id, chunk_index
+**Indexes**: source_id, source_id + chunk_index
+**Relations**: 1 chunk → many citations, embeddings
 
 ### conversations
 
@@ -137,23 +145,22 @@ CREATE TABLE messages (
 ```
 **Indexes**: conversation_id
 
-## Planned Tables (Phase 2+)
-
-### embeddings
+### citations
 
 ```sql
-CREATE TABLE embeddings (
+CREATE TABLE citations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  message_id UUID NOT NULL REFERENCES messages(id),
+  source_id UUID NOT NULL REFERENCES sources(id),
   chunk_id UUID NOT NULL REFERENCES source_chunks(id),
-  embedding vector(1536),
-  provider VARCHAR(50),
-  model VARCHAR(100),
+  passage_text TEXT,
+  location_metadata JSONB,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
 
-**Purpose**: Store vector embeddings for semantic search
-**Index**: HNSW or IVFFlat for pgvector
+**Purpose**: Store normalized citation data for analysis and verification
+**Indexes**: message_id, source_id
 
 ### notes
 
@@ -161,7 +168,6 @@ CREATE TABLE embeddings (
 CREATE TABLE notes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   notebook_id UUID NOT NULL REFERENCES notebooks(id),
-  user_id UUID NOT NULL REFERENCES users(id),
   title VARCHAR(255),
   content TEXT,
   tags TEXT[],
@@ -170,6 +176,9 @@ CREATE TABLE notes (
   deleted_at TIMESTAMP
 );
 ```
+
+**Purpose**: Store user notes and saved AI answers
+**Indexes**: notebook_id, tags (GIN)
 
 ### artifacts
 
@@ -189,23 +198,9 @@ CREATE TABLE artifacts (
 );
 ```
 
-**Artifact Types**: report, flashcard, quiz, mind_map, infographic, presentation, audio, video
-
-### citations
-
-```sql
-CREATE TABLE citations (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  message_id UUID NOT NULL REFERENCES messages(id),
-  source_id UUID NOT NULL REFERENCES sources(id),
-  chunk_id UUID NOT NULL REFERENCES source_chunks(id),
-  passage_text TEXT,
-  location_metadata JSONB,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
-
-**Purpose**: Store normalized citation data for analysis and verification
+**Purpose**: Store generated content from Studio (audio, video, mind map, reports, flashcards, quiz, infographic, slide deck)
+**Artifact Types**: report, flashcard, quiz, mind_map, infographic, presentation, audio, video, data_table
+**Indexes**: notebook_id, artifact_type
 
 ### research_jobs
 
@@ -215,7 +210,7 @@ CREATE TABLE research_jobs (
   notebook_id UUID NOT NULL REFERENCES notebooks(id),
   user_id UUID NOT NULL REFERENCES users(id),
   query TEXT NOT NULL,
-  status VARCHAR(50),
+  status VARCHAR(50) DEFAULT 'pending',
   results JSONB,
   error TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -223,7 +218,9 @@ CREATE TABLE research_jobs (
 );
 ```
 
-**Purpose**: Track research and web search jobs
+**Purpose**: Track external research and web search jobs
+**Indexes**: notebook_id, status
+**Status**: pending, processing, completed, failed
 
 ### shared_links
 
@@ -238,6 +235,26 @@ CREATE TABLE shared_links (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 ```
+
+**Purpose**: Enable notebook sharing with external users
+**Indexes**: token, notebook_id
+
+### notebook_permissions
+
+```sql
+CREATE TABLE notebook_permissions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  notebook_id UUID NOT NULL REFERENCES notebooks(id),
+  user_id UUID NOT NULL REFERENCES users(id),
+  role VARCHAR(20) NOT NULL DEFAULT 'viewer',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  revoked_at TIMESTAMP,
+  UNIQUE(notebook_id, user_id)
+);
+```
+
+**Purpose**: Manage collaborative access to notebooks
+**Role**: viewer | editor | admin
 
 ### audit_logs
 
@@ -254,74 +271,60 @@ CREATE TABLE audit_logs (
 ```
 
 **Purpose**: Audit trail for security and compliance
+**Indexes**: user_id, action, created_at (DESC)
 
-### notebook_permissions
-
-```sql
-CREATE TABLE notebook_permissions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  notebook_id UUID NOT NULL REFERENCES notebooks(id),
-  user_id UUID NOT NULL REFERENCES users(id),
-  role VARCHAR(20) NOT NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  revoked_at TIMESTAMP
-);
-```
-
-**Role**: viewer | editor | admin
-
-## Indexes
-
-### Performance Critical Indexes
+## Performance Critical Indexes
 
 ```sql
 -- Notebook queries
-CREATE INDEX idx_notebooks_owner ON notebooks(owner_id);
-CREATE INDEX idx_notebooks_owner_deleted ON notebooks(owner_id, deleted_at);
+CREATE INDEX IF NOT EXISTS idx_notebooks_owner ON notebooks(owner_id);
+CREATE INDEX IF NOT EXISTS idx_notebooks_owner_deleted ON notebooks(owner_id, deleted_at);
 
 -- Source queries
-CREATE INDEX idx_sources_notebook ON sources(notebook_id);
-CREATE INDEX idx_sources_notebook_status ON sources(notebook_id, extraction_status);
-CREATE INDEX idx_sources_hash ON sources(file_hash);
+CREATE INDEX IF NOT EXISTS idx_sources_notebook ON sources(notebook_id);
+CREATE INDEX IF NOT EXISTS idx_sources_notebook_status ON sources(notebook_id, extraction_status);
+CREATE INDEX IF NOT EXISTS idx_sources_hash ON sources(file_hash);
 
 -- Chunk retrieval
-CREATE INDEX idx_chunks_source ON source_chunks(source_id);
-CREATE INDEX idx_chunks_source_index ON source_chunks(source_id, chunk_index);
+CREATE INDEX IF NOT EXISTS idx_chunks_source ON source_chunks(source_id);
+CREATE INDEX IF NOT EXISTS idx_chunks_source_index ON source_chunks(source_id, chunk_index);
 
 -- Conversation queries
-CREATE INDEX idx_conversations_notebook ON conversations(notebook_id);
-CREATE INDEX idx_conversations_user ON conversations(user_id);
-CREATE INDEX idx_conversations_updated ON conversations(updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_conversations_notebook ON conversations(notebook_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id);
+CREATE INDEX IF NOT EXISTS idx_conversations_updated ON conversations(updated_at DESC);
 
 -- Message queries
-CREATE INDEX idx_messages_conversation ON messages(conversation_id);
-CREATE INDEX idx_messages_created ON messages(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_messages_created ON messages(created_at DESC);
+
+-- Citation queries
+CREATE INDEX IF NOT EXISTS idx_citations_message ON citations(message_id);
+CREATE INDEX IF NOT EXISTS idx_citations_source ON citations(source_id);
+
+-- Notes queries
+CREATE INDEX IF NOT EXISTS idx_notes_notebook ON notes(notebook_id);
+CREATE INDEX IF NOT EXISTS idx_notes_tags ON notes USING GIN(tags);
+
+-- Research job queries
+CREATE INDEX IF NOT EXISTS idx_research_jobs_notebook ON research_jobs(notebook_id);
+CREATE INDEX IF NOT EXISTS idx_research_jobs_status ON research_jobs(status);
+
+-- Shared links
+CREATE INDEX IF NOT EXISTS idx_shared_links_token ON shared_links(token);
+CREATE INDEX IF NOT EXISTS idx_shared_links_notebook ON shared_links(notebook_id);
 
 -- Full-text search (when needed)
-CREATE INDEX idx_sources_name_search ON sources USING GIN(to_tsvector('english', file_name));
-CREATE INDEX idx_chunks_content_search ON source_chunks USING GIN(to_tsvector('english', content));
+CREATE INDEX IF NOT EXISTS idx_sources_name_search ON sources USING GIN(to_tsvector('english', file_name));
+CREATE INDEX IF NOT EXISTS idx_chunks_content_search ON source_chunks USING GIN(to_tsvector('english', content));
 ```
 
 ### Vector Search Index (pgvector)
 
 ```sql
 -- Embeddings approximate nearest neighbor search
-CREATE INDEX idx_embeddings_vector ON embeddings USING hnsw (embedding vector_cosine_ops)
+CREATE INDEX IF NOT EXISTS idx_embeddings_vector ON source_chunks USING hnsw (embedding vector_cosine_ops)
   WITH (m = 16, ef_construction = 64);
-```
-
-## Partitioning Strategy (for large scale)
-
-```sql
--- Partition messages by conversation (if > 100M rows)
-CREATE TABLE messages_partitioned (
-  -- Same schema as messages
-) PARTITION BY HASH (conversation_id);
-
--- Partition chunks by source (if > 1B rows)
-CREATE TABLE source_chunks_partitioned (
-  -- Same schema as source_chunks
-) PARTITION BY HASH (source_id);
 ```
 
 ## Soft Deletion
@@ -354,11 +357,6 @@ UPDATE source_chunks SET deleted_at = NOW() WHERE source_id IN (SELECT id FROM s
 - Retention: 1 year minimum
 - Deletion: After 7 years (configurable)
 
-### Backups
-- Daily full backups for 7 days
-- Weekly backups for 1 month
-- Monthly backups for 1 year
-
 ## Transaction Guarantees
 
 ### ACID Compliance
@@ -380,13 +378,22 @@ COMMIT;
 
 ## Migration Strategy
 
-Migrations are version-controlled in `packages/backend/src/db/migrations/`:
+Migrations are version-controlled in `packages/backend/src/db/init.ts`:
 
 ```
-001_initial_schema.ts
-002_add_embeddings.ts
-003_add_permissions.ts
-...
+001_initial_schema
+002_vector_search
+003_add_chunk_deleted_at
+004_add_source_language
+005_add_source_metadata
+006_citations_table
+007_notes_table
+008_artifacts_table
+009_research_jobs_table
+010_shared_links_table
+011_audit_logs_table
+012_notebook_permissions_table
+013_source_additional_columns
 ```
 
 Each migration:
@@ -418,28 +425,8 @@ VACUUM ANALYZE source_chunks;
 REINDEX TABLE source_chunks;
 ```
 
-## Backup and Recovery
-
-### Full Database Backup
-
-```bash
-pg_dump -Fc sourcepilot > sourcepilot.dump
-
-# With compression
-pg_dump sourcepilot | gzip > sourcepilot.sql.gz
-```
-
-### Point-in-Time Recovery (PITR)
-
-```bash
-# WAL archiving configuration
-wal_level = replica
-archive_mode = on
-archive_command = 'cp %p /wal_archive/%f'
-```
-
 ---
 
 For more details on data architecture, see:
 - [ARCHITECTURE.md](ARCHITECTURE.md)
-- [MASTER_SPECIFICATION.md](MASTER_SPECIFICATION.md) - Section R
+- [MASTER_SPECIFICATION.md](MASTER_SPECIFICATION.md)

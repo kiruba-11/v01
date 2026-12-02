@@ -1,5 +1,6 @@
 tsconfig.json
 dist/
 src/**/*.test.ts
+!src/__tests__/source-upload.test.ts
 .env
 .env.local

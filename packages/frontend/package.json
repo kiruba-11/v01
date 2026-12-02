@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest",
     "test:focused": "vitest",
+    "test:integration": "vitest run src/__tests__/ChatPanel.integration.test.tsx",
     "lint": "eslint src --ext .tsx,.ts",
     "type-check": "tsc --noEmit"
   },
@@ -22,13 +23,17 @@
     "lucide-react": "^1.61.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
+    "react-markdown": "^9.0.1",
     "react-router-dom": "^6.20.1",
+    "react-syntax-highlighter": "^15.5.0",
+    "remark-gfm": "^4.0.0",
     "tailwind-merge": "^3.7.0",
     "zustand": "^4.4.7"
   },
   "devDependencies": {
     "@types/react": "^18.2.43",
     "@types/react-dom": "^18.2.17",
+    "@types/react-syntax-highlighter": "^15.5.13",
     "@typescript-eslint/eslint-plugin": "^6.17.0",
     "@typescript-eslint/parser": "^6.17.0",
     "@vitejs/plugin-react": "^4.2.1",

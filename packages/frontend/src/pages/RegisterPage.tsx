@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../lib/api';
+import { BookOpen } from 'lucide-react';
+import ThemeButton from '../components/ThemeButton';
 import { useAuthStore } from '../store/auth';
 
 export default function RegisterPage() {
@@ -29,14 +31,18 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="container">
-      <div className="card" style={{ maxWidth: '400px', margin: '50px auto' }}>
+    <main className="auth-shell">
+      <div className="auth-theme"><ThemeButton /></div>
+      <div className="auth-card">
+        <div className="auth-brand"><span className="dashboard-book"><BookOpen size={19} /></span> SourcePilot</div>
         <h1>Create Account</h1>
-        {error && <div className="error">{error}</div>}
+        {error && <div className="error" role="alert">{error}</div>}
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '16px' }}>
-            <label>Name</label>
+            <label htmlFor="register-name">Name</label>
             <input
+              id="register-name"
+              autoComplete="name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -44,8 +50,10 @@ export default function RegisterPage() {
             />
           </div>
           <div style={{ marginBottom: '16px' }}>
-            <label>Email</label>
+            <label htmlFor="register-email">Email</label>
             <input
+              id="register-email"
+              autoComplete="username"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -54,8 +62,11 @@ export default function RegisterPage() {
             />
           </div>
           <div style={{ marginBottom: '16px' }}>
-            <label>Password</label>
+            <label htmlFor="register-password">Password</label>
             <input
+              id="register-password"
+              autoComplete="new-password"
+              minLength={8}
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -63,7 +74,7 @@ export default function RegisterPage() {
               style={{ width: '100%', marginTop: '4px' }}
             />
           </div>
-          <button type="submit" disabled={loading} style={{ width: '100%' }}>
+          <button className="work-button work-primary" type="submit" disabled={loading} style={{ width: '100%' }}>
             {loading ? 'Creating account...' : 'Register'}
           </button>
         </form>
@@ -71,6 +82,6 @@ export default function RegisterPage() {
           Already have an account? <a href="/login">Login</a>
         </p>
       </div>
-    </div>
+    </main>
   );
 }
