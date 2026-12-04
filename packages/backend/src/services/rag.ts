@@ -274,8 +274,9 @@ export function calculateReliability(
 export interface ChatSettings {
   responseStyle?: 'academic' | 'analytical' | 'beginner-friendly' | 'concise' | 'technical';
   responseLength?: 'short' | 'medium' | 'detailed';
-  outputFormat?: 'explanation' | 'checklist' | 'table' | 'tutorial' | 'interview-questions' | 'troubleshooting-guide';
+  outputFormat?: 'explanation' | 'checklist' | 'table' | 'tutorial' | 'troubleshooting-guide';
   customInstructions?: string;
+  outputLanguage?: string;
   audienceLevel?: 'beginner' | 'intermediate' | 'advanced' | 'expert';
   // New: configurable chunk limit for retrieval
   retrievalLimit?: number;
@@ -300,7 +301,6 @@ const FORMAT_PROMPTS: Record<string, string> = {
   'checklist': 'Format as a structured checklist with actionable items.',
   'table': 'Format key information as a Markdown table.',
   'tutorial': 'Format as a step-by-step tutorial with prerequisites and commands.',
-  'interview-questions': 'Format as interview Q&A with expected answers.',
   'troubleshooting-guide': 'Format as troubleshooting guide: Problem → Cause → Solution.',
 };
 
@@ -409,7 +409,8 @@ export async function searchVectorChunks(
   client: any,
   notebookId: string,
   query: string,
-  limit = 20
+  limit = 20,
+  sourceIds?: string[],
 ): Promise<SearchResult[]> {
   try {
     const queryEmbedding = await generateEmbedding(query);
@@ -421,9 +422,10 @@ export async function searchVectorChunks(
        FROM source_chunks sc
        JOIN sources s ON sc.source_id = s.id
        WHERE s.notebook_id = $2 AND s.deleted_at IS NULL AND sc.deleted_at IS NULL AND sc.embedding IS NOT NULL
+       ${sourceIds ? "AND s.extraction_status = 'completed' AND (cardinality($4::uuid[]) = 0 OR s.id = ANY($4::uuid[]))" : ''}
        ORDER BY sc.embedding <=> $1::vector ASC
        LIMIT $3`,
-      [vectorString, notebookId, limit]
+      [vectorString, notebookId, limit, ...(sourceIds ? [sourceIds] : [])]
     );
 
     return result.rows.map((row: SearchResult, idx: number) => ({
@@ -444,7 +446,8 @@ export async function searchKeywordChunks(
   client: any,
   notebookId: string,
   query: string,
-  limit = 20
+  limit = 20,
+  sourceIds?: string[],
 ): Promise<SearchResult[]> {
   const keywords = extractKeywords(query);
   if (keywords.length === 0) return [];
@@ -457,8 +460,9 @@ export async function searchKeywordChunks(
        FROM source_chunks sc
        JOIN sources s ON sc.source_id = s.id
        WHERE s.notebook_id = $1 AND s.deleted_at IS NULL AND sc.deleted_at IS NULL AND (${keywordClauses})
+       ${sourceIds ? `AND s.extraction_status = 'completed' AND (cardinality($${keywords.length + 3}::uuid[]) = 0 OR s.id = ANY($${keywords.length + 3}::uuid[]))` : ''}
        LIMIT $2`,
-      [notebookId, limit, ...keywords.map(kw => `%${kw}%`)]
+      [notebookId, limit, ...keywords.map(kw => `%${kw}%`), ...(sourceIds ? [sourceIds] : [])]
     );
 
     // Calculate keyword score based on number of matching keywords
@@ -485,13 +489,15 @@ export async function searchRelevantChunks(
   client: any,
   notebookId: string,
   query: string,
-  limit = 6
+  limit = 6,
+  sourceIds?: string[],
+  allowUnrankedFallback = true,
 ): Promise<SearchResult[]> {
   try {
     // Run vector and keyword searches in parallel
     const [vectorResults, keywordResults] = await Promise.all([
-      searchVectorChunks(client, notebookId, query, limit * 3), // Get more for better fusion
-      searchKeywordChunks(client, notebookId, query, limit * 3),
+      searchVectorChunks(client, notebookId, query, limit * 3, sourceIds), // Get more for better fusion
+      searchKeywordChunks(client, notebookId, query, limit * 3, sourceIds),
     ]);
 
     let rows: SearchResult[] = [];
@@ -514,14 +520,15 @@ export async function searchRelevantChunks(
     }
 
     // Ultimate fallback search if no results from hybrid search
-    if (rows.length === 0) {
+    if (rows.length === 0 && allowUnrankedFallback) {
       const fallbackResult = await client.query(
         `SELECT sc.id, sc.source_id, sc.content, sc.location_metadata, COALESCE(s.display_name, s.file_name) AS file_name, s.file_type, s.extraction_status, 1.0 AS similarity
          FROM source_chunks sc
          JOIN sources s ON sc.source_id = s.id
          WHERE s.notebook_id = $2 AND s.deleted_at IS NULL AND sc.deleted_at IS NULL
+         ${sourceIds ? "AND s.extraction_status = 'completed' AND (cardinality($3::uuid[]) = 0 OR s.id = ANY($3::uuid[]))" : ''}
          LIMIT $1`,
-        [limit * 3, notebookId]
+        [limit * 3, notebookId, ...(sourceIds ? [sourceIds] : [])]
       );
       rows = fallbackResult.rows.map((row: any) => ({
         ...row,
@@ -752,9 +759,10 @@ Guidelines:
     const lengthPrompt = settings.responseLength ? LENGTH_PROMPTS[settings.responseLength] : '';
     const formatPrompt = settings.outputFormat ? FORMAT_PROMPTS[settings.outputFormat] : '';
     const customPrompt = settings.customInstructions ? `\nCustom Instructions: ${settings.customInstructions}` : '';
+    const languagePrompt = settings.outputLanguage ? `\nOutput language: ${settings.outputLanguage}.` : '';
     const audiencePrompt = settings.audienceLevel ? `\nTarget Audience: ${settings.audienceLevel}` : '';
 
-    systemPrompt += `\n\n--- Response Configuration ---${stylePrompt}${lengthPrompt}${formatPrompt}${customPrompt}${audiencePrompt}`;
+    systemPrompt += `\n\n--- Response Configuration ---${stylePrompt}${lengthPrompt}${formatPrompt}${customPrompt}${audiencePrompt}${languagePrompt}`;
   }
 
   // Assemble context within token budget
@@ -784,9 +792,10 @@ ${contextText}`;
     const lengthPrompt = settings.responseLength ? LENGTH_PROMPTS[settings.responseLength] : '';
     const formatPrompt = settings.outputFormat ? FORMAT_PROMPTS[settings.outputFormat] : '';
     const customPrompt = settings.customInstructions ? `\nCustom Instructions: ${settings.customInstructions}` : '';
+    const languagePrompt = settings.outputLanguage ? `\nOutput language: ${settings.outputLanguage}.` : '';
     const audiencePrompt = settings.audienceLevel ? `\nTarget Audience: ${settings.audienceLevel}` : '';
 
-    systemPrompt += `\n\n--- Response Configuration ---${stylePrompt}${lengthPrompt}${formatPrompt}${customPrompt}${audiencePrompt}`;
+    systemPrompt += `\n\n--- Response Configuration ---${stylePrompt}${lengthPrompt}${formatPrompt}${customPrompt}${audiencePrompt}${languagePrompt}`;
   }
 
   // Create citations from selected chunks with confidence scores
@@ -1200,10 +1209,11 @@ export async function* generateRagAnswerStream(
   settings?: ChatSettings,
   currentImages?: ChatImage[],
   requestId?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { coverageContext?: string; command?: boolean; json?: boolean },
 ): AsyncGenerator<{ type: 'start'; citations: Citation[]; chunks: SearchResult[] } | { type: 'token'; content: string }> {
   // Step 1: Rerank chunks using LLM-based cross-encoder
-  const rerankedChunks = await rerankChunks(query, contextChunks, settings?.retrievalLimit || 6);
+  const rerankedChunks = options?.coverageContext ? contextChunks : await rerankChunks(query, contextChunks, settings?.retrievalLimit || 6);
 
   // Step 2: Token-aware context assembly
   const modelContextWindow = getModelContextWindow(settings);
@@ -1223,13 +1233,17 @@ Guidelines:
     const lengthPrompt = settings.responseLength ? LENGTH_PROMPTS[settings.responseLength] : '';
     const formatPrompt = settings.outputFormat ? FORMAT_PROMPTS[settings.outputFormat] : '';
     const customPrompt = settings.customInstructions ? `\nCustom Instructions: ${settings.customInstructions}` : '';
+    const languagePrompt = settings.outputLanguage ? `\nOutput language: ${settings.outputLanguage}.` : '';
     const audiencePrompt = settings.audienceLevel ? `\nTarget Audience: ${settings.audienceLevel}` : '';
 
-    systemPrompt += `\n\n--- Response Configuration ---${stylePrompt}${lengthPrompt}${formatPrompt}${customPrompt}${audiencePrompt}`;
+    systemPrompt += `\n\n--- Response Configuration ---${stylePrompt}${lengthPrompt}${formatPrompt}${customPrompt}${audiencePrompt}${languagePrompt}`;
   }
 
   // Assemble context within token budget
-  const { selectedChunks, contextText } = assembleContextWithinTokenBudget(
+  const hasCoverage = Boolean(options?.coverageContext);
+  const { selectedChunks, contextText } = options?.coverageContext
+    ? { selectedChunks: contextChunks, contextText: options.coverageContext }
+    : assembleContextWithinTokenBudget(
     rerankedChunks,
     systemPrompt,
     query,
@@ -1255,9 +1269,10 @@ ${contextText}`;
     const lengthPrompt = settings.responseLength ? LENGTH_PROMPTS[settings.responseLength] : '';
     const formatPrompt = settings.outputFormat ? FORMAT_PROMPTS[settings.outputFormat] : '';
     const customPrompt = settings.customInstructions ? `\nCustom Instructions: ${settings.customInstructions}` : '';
+    const languagePrompt = settings.outputLanguage ? `\nOutput language: ${settings.outputLanguage}.` : '';
     const audiencePrompt = settings.audienceLevel ? `\nTarget Audience: ${settings.audienceLevel}` : '';
 
-    systemPrompt += `\n\n--- Response Configuration ---${stylePrompt}${lengthPrompt}${formatPrompt}${customPrompt}${audiencePrompt}`;
+    systemPrompt += `\n\n--- Response Configuration ---${stylePrompt}${lengthPrompt}${formatPrompt}${customPrompt}${audiencePrompt}${languagePrompt}`;
   }
 
   // Create citations from selected chunks with confidence scores
@@ -1277,7 +1292,7 @@ ${contextText}`;
       sourceId: chunk.source_id,
       fileName: (chunk.file_name || `Source ${idx + 1}`) + locStr,
       snippet: chunk.content.slice(0, 250) + (chunk.content.length > 250 ? '...' : ''),
-      location: chunk.location_metadata,
+      location: hasCoverage ? { chunkId: chunk.id, scope: 'source' } : chunk.location_metadata,
       confidence: chunk.confidence,
       verified: true
     };
@@ -1309,12 +1324,13 @@ ${contextText}`;
 
   let emitted = false;
   try {
-    for await (const chunk of callChatCompletionStream(messages, { temperature: 0.2, maxTokens }, requestId, signal)) {
+    const responseFormat = options?.json ? 'json_object' : undefined;
+    for await (const chunk of callChatCompletionStream(messages, { temperature: 0.2, maxTokens, responseFormat }, requestId, signal)) {
       emitted = true;
       yield { type: 'token', content: chunk };
     }
   } catch (error: any) {
-    if (emitted || signal?.aborted) throw error;
+    if (emitted || signal?.aborted || options?.command) throw error;
     logger.warn('AI provider streaming failed in RAG, using fallback', { error: error.message });
     let answer = '';
     if (selectedChunks.length > 0) {

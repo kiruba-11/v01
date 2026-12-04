@@ -1,3 +1,4 @@
+import { requestSpeech } from '../services/speechProviders.js';
 import { Router, Request, Response } from 'express';
 import path from 'node:path';
 import { getPool } from '../db/init.js';
@@ -401,11 +402,11 @@ export async function processAudioJob(jobId: string): Promise<void> {
     let duration: number;
 
     if (job.provider === 'elevenlabs') {
-      const result = await generateElevenLabsAudio(job);
+      const result = await saveLegacySpeech(job, 'elevenlabs');
       audioUrl = result.url;
       duration = result.duration;
     } else if (job.provider === 'openai-tts') {
-      const result = await generateOpenAITTSAudio(job);
+      const result = await saveLegacySpeech(job, 'openai-tts');
       audioUrl = result.url;
       duration = result.duration;
     } else {
@@ -443,88 +444,16 @@ export async function processAudioJob(jobId: string): Promise<void> {
   }
 }
 
-async function generateElevenLabsAudio(job: any): Promise<{ url: string; duration: number }> {
-  const apiKey = process.env.ELEVENLABS_API_KEY;
-  if (!apiKey) throw new Error('ELEVENLABS_API_KEY not configured');
-
-  const voiceId = job.voice_id || '21m00Tcm4TlvDq8ikWAM'; // Default: Rachel
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`;
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Accept': 'audio/mpeg',
-      'Content-Type': 'application/json',
-      'xi-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      text: job.input_text,
-      model_id: job.model,
-      voice_settings: job.voice_settings,
-    }),
+async function saveLegacySpeech(job: any, provider: 'elevenlabs' | 'openai-tts') {
+  const bytes = await requestSpeech({
+    provider, text: job.input_text, model: job.model, voice: job.voice_id,
+    voiceSettings: job.voice_settings || undefined,
   });
-
-  if (!response.ok) {
-    const err = await response.text();
-    throw new Error(`ElevenLabs API error: ${err}`);
-  }
-
-  const audioBuffer = await response.arrayBuffer();
-  const duration = Math.ceil(job.input_text.length / 15); // Estimate
-
-  // Save to storage (simplified - would use S3/local storage in production)
   const fs = await import('fs/promises');
-  const path = await import('path');
   const outputDir = path.join(process.cwd(), 'generated', 'audio');
   await fs.mkdir(outputDir, { recursive: true });
-  const fileName = `${job.id}.mp3`;
-  const filePath = path.join(outputDir, fileName);
-  await fs.writeFile(filePath, Buffer.from(audioBuffer));
-
-  return {
-    url: `/api/notebooks/${job.notebook_id}/media/audio/${job.id}/file`,
-    duration,
-  };
-}
-
-async function generateOpenAITTSAudio(job: any): Promise<{ url: string; duration: number }> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new Error('OPENAI_API_KEY not configured');
-
-  const response = await fetch('https://api.openai.com/v1/audio/speech', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model: job.model || 'tts-1',
-      input: job.input_text,
-      voice: job.voice_id || 'alloy',
-      response_format: 'mp3',
-    }),
-  });
-
-  if (!response.ok) {
-    const err = await response.text();
-    throw new Error(`OpenAI TTS error: ${err}`);
-  }
-
-  const audioBuffer = await response.arrayBuffer();
-  const duration = Math.ceil(job.input_text.length / 15);
-
-  const fs = await import('fs/promises');
-  const path = await import('path');
-  const outputDir = path.join(process.cwd(), 'generated', 'audio');
-  await fs.mkdir(outputDir, { recursive: true });
-  const fileName = `${job.id}.mp3`;
-  const filePath = path.join(outputDir, fileName);
-  await fs.writeFile(filePath, Buffer.from(audioBuffer));
-
-  return {
-    url: `/api/notebooks/${job.notebook_id}/media/audio/${job.id}/file`,
-    duration,
-  };
+  await fs.writeFile(path.join(outputDir, `${job.id}.mp3`), bytes);
+  return { url: `/api/notebooks/${job.notebook_id}/media/audio/${job.id}/file`, duration: Math.ceil(job.input_text.length / 15) };
 }
 
 export async function processVideoJob(jobId: string): Promise<void> {

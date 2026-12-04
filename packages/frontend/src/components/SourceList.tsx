@@ -44,7 +44,7 @@ export function formatSourceSize(bytes?: number) {
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${bytes} B`;
 }
-function sourceName(source: NotebookSource, meta: Record<string, unknown>) {
+export function sourceName(source: NotebookSource, meta = metadata(source)) {
   if (source.display_name) return source.display_name;
   const isLink = source.file_type === 'text/html' || source.file_type === 'video/youtube';
   const title = typeof meta.title === 'string' ? meta.title.trim() : '';
@@ -241,13 +241,15 @@ function matchesSearch(name: string, query: string) {
   return name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 }
 
-export default function SourceList({ notebookId, selected = [], onSelect, onRemoved, sources, transfers = [] }: {
+export default function SourceList({ notebookId, selected = [], onSelect, onSelectMany, onRemoved, sources, transfers = [], requestedSource }: {
   notebookId: string;
   sources: ReturnType<typeof useNotebookSources>;
   selected?: string[];
   onSelect?: (id: string) => void;
+  onSelectMany?: (ids: string[], checked: boolean) => void;
   onRemoved?: (ids: string[]) => void;
   transfers?: SourceTransfer[];
+  requestedSource?: { id: string };
 }) {
   const queryClient = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -270,12 +272,27 @@ export default function SourceList({ notebookId, selected = [], onSelect, onRemo
     return (filter === 'all' || status === filter) &&
       [source.file_name, sourceName(source, metadata(source))].some(name => matchesSearch(name, search));
   });
+  const selectableIds = items.filter(source => source.extraction_status === 'completed').map(source => source.id);
+  const allSelected = selectableIds.length > 0 && selectableIds.every(id => selected.includes(id));
   const pickedIds = removalSelection.filter(id => current.some(source => source.id === id));
   const activeTransfers = transfers.filter(file => (filter === 'all' || filter === 'uploading') && matchesSearch(file.name, search));
 
   useEffect(() => {
     if (action && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [action]);
+
+  useEffect(() => {
+    if (!requestedSource) return;
+    setSearch('');
+    setFilter('all');
+    setPreview({ id: requestedSource.id, text: true });
+    const frame = requestAnimationFrame(() => {
+      const row = document.getElementById('notebook-source-' + requestedSource.id);
+      row?.scrollIntoView({ block: 'nearest' });
+      row?.querySelector<HTMLButtonElement>('.source-row-open')?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [requestedSource]);
 
   function promptAction(next: ManagementAction) {
     setError('');
@@ -334,6 +351,8 @@ export default function SourceList({ notebookId, selected = [], onSelect, onRemo
     </div>
     {onSelect && <div className="source-selection">
       <span role="status">{selected.length} selected for Studio</span>
+      {onSelectMany && !managing && <button className="work-button source-manage-button" type="button" disabled={!selectableIds.length}
+        onClick={() => onSelectMany(selectableIds, !allSelected)}>{allSelected ? 'Clear visible' : 'Select all'}</button>}
       <button ref={manageButton} className="work-button source-manage-button" type="button" aria-pressed={managing}
         onClick={() => { setManaging(!managing); setRemovalSelection([]); }}>
         <CheckSquare size={14} aria-hidden="true" /> {managing ? 'Done' : 'Manage'}
@@ -369,7 +388,7 @@ export default function SourceList({ notebookId, selected = [], onSelect, onRemo
         const expanded = source.id === preview?.id;
         const ready = source.extraction_status === 'completed';
         const checked = (managing ? pickedIds : selected).includes(source.id);
-        return <li className="source-row" key={source.id} data-selected={checked} data-removal={managing}>
+        return <li className="source-row" key={source.id} id={'notebook-source-' + source.id} data-selected={checked} data-removal={managing}>
           <div className="source-row-main">
             {onSelect && <label className="source-row-check"><input type="checkbox" aria-label={managing ? `Select ${name} for removal` : `Use ${name} in Studio`}
               title={managing ? 'Select for removal' : ready ? 'Use in Studio' : 'Available when processing finishes'}
@@ -408,7 +427,7 @@ export default function SourceList({ notebookId, selected = [], onSelect, onRemo
         {error && <p className="source-management-error" role="alert">{error}</p>}
         <div className="work-actions">
           <button className="work-button" type="button" disabled={busy} onClick={() => dialog.current?.close()}>Cancel</button>
-          <button className={`work-button ${action.type === 'rename' ? 'work-primary' : 'work-danger'}`} type="submit"
+          <button className={`work-button work-primary${action.type === 'remove' ? ' work-danger' : ''}`} type="submit"
             disabled={busy || (action.type === 'rename' && !nameInput.trim())}>
             {action.type === 'rename' ? (busy ? 'Saving…' : 'Save name') : (busy ? 'Removing…' : 'Remove from notebook')}
           </button>

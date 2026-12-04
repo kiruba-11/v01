@@ -7,7 +7,7 @@
   --font-section: Rubik, var(--font-ui);
   --font-code: "Ubuntu Mono", monospace;
   --font-reading: Lora, serif;
-  --font-studio: Poppins, var(--font-ui);
+  --font-studio: var(--font-ui);
   --font-body: var(--font-ui);
   --font-display: var(--font-ui);
 

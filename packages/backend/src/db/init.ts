@@ -100,6 +100,9 @@ async function runMigrations() {
       { name: 'source_display_name', fn: async (client: any) => {
         await client.query('ALTER TABLE sources ADD COLUMN IF NOT EXISTS display_name VARCHAR(255)');
       } },
+      { name: 'shared_link_role', fn: async (client: any) => {
+        await client.query("ALTER TABLE shared_links ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'viewer'");
+      } },
     ];
 
     for (const migration of migrations) {

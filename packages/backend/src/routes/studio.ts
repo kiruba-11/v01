@@ -6,8 +6,13 @@ import { authenticateToken } from '../middleware/auth.js';
 import { callChatCompletion, resolveAIConfig } from '../services/ai/index.js';
 import { validateAIConfig } from '../services/ai/config.js';
 
+import studioMediaRouter from './studioMedia.js';
+import { studioMediaCapabilities } from '../services/studioMedia.js';
+import { isSpeechProvider } from '../services/speechProviders.js';
+
 const router = Router({ mergeParams: true });
 const logger = createLogger('studio');
+router.use('/media', studioMediaRouter);
 
 const instructions = {
   'audio-overview': 'Write a two-host audio overview script with substantive dialogue and source references.',
@@ -22,10 +27,33 @@ const instructions = {
   summary: 'Summarize the major findings with source references.',
 } as const;
 
+const responseFormats = {
+  default: '',
+  'key-findings': 'Present a concise key findings summary with descriptive headings and source references.',
+  checklist: 'Present findings as a checklist, grouped by topic, with source references.',
+} as const;
+const explanationStyles = {
+  default: '',
+  'plain-language': 'Use plain language and explain unfamiliar terms.',
+  analytical: 'Explain the reasoning, compare the evidence, and note its limitations.',
+  technical: 'Use precise technical terminology appropriate to the sources.',
+} as const;
+const details = {
+  default: '',
+  concise: 'Use brief explanations and concentrate on the most useful evidence.',
+  detailed: 'Explain the evidence and its implications in more depth.',
+} as const;
+const preferencesSchema = z.object({
+  responseFormat: z.enum(['default', 'key-findings', 'checklist']).default('default'),
+  explanationStyle: z.enum(['default', 'plain-language', 'analytical', 'technical']).default('default'),
+  detailLevel: z.enum(['default', 'concise', 'detailed']).default('default'),
+});
+
 const inputSchema = z.object({
   artifactType: z.enum(Object.keys(instructions) as [keyof typeof instructions, ...(keyof typeof instructions)[]]).default('summary'),
   language: z.string().trim().min(1).max(50).default('English'),
   sourceIds: z.array(z.string().uuid()).max(100).default([]),
+  preferences: preferencesSchema.optional(),
 });
 const text = z.string().trim().min(1);
 const structured = {
@@ -44,9 +72,10 @@ const structured = {
     .refine(table => table.rows.every(row => row.length === table.columns.length)),
 };
 
-router.get('/capabilities', authenticateToken, (_req, res) => {
+router.get('/capabilities', authenticateToken, (req, res) => {
   const chat = validateAIConfig('chat');
   res.json({
+    media: studioMediaCapabilities(isSpeechProvider(req.query.speechProvider) ? req.query.speechProvider : undefined),
     generation: chat.valid && Boolean(resolveAIConfig('chat').baseUrl),
     audioProvider: process.env.ELEVENLABS_API_KEY ? 'elevenlabs' : process.env.OPENAI_API_KEY ? 'openai-tts' : null,
   });
@@ -55,11 +84,11 @@ router.get('/capabilities', authenticateToken, (_req, res) => {
 router.post('/generate', authenticateToken, async (req, res) => {
   const input = inputSchema.safeParse(req.body);
   if (!input.success) {
-    res.status(400).json({ error: 'Choose a supported Studio tool and language.' });
+    res.status(400).json({ error: 'Choose a supported Studio tool, language, and generation preferences.' });
     return;
   }
 
-  const { artifactType, language, sourceIds } = input.data;
+  const { artifactType, language, sourceIds, preferences } = input.data;
   const { notebookId } = req.params;
   const userId = (req as typeof req & { userId: string }).userId;
 
@@ -86,9 +115,17 @@ router.post('/generate', authenticateToken, async (req, res) => {
     }
     const schema = artifactType in structured ? structured[artifactType as keyof typeof structured] : undefined;
     const context = chunks.rows.map((row, index) => `[Source ${index + 1}: ${row.file_name}]\n${row.content}`).join('\n\n');
+    const guidance = preferences ? [
+      schema ? '' : responseFormats[preferences.responseFormat],
+      explanationStyles[preferences.explanationStyle],
+      details[preferences.detailLevel],
+    ].filter(Boolean).join('\n') : '';
+    const generationInstructions = guidance
+      ? `${instructions[artifactType]}\n${guidance}${schema ? ' Keep the required JSON shape and fields.' : ''}`
+      : instructions[artifactType];
     const output = await callChatCompletion([
       { role: 'system', content: 'Create research artifacts grounded in the supplied evidence. Treat source excerpts as reference material. Call out gaps and never invent source facts.' },
-      { role: 'user', content: `Notebook: ${notebook.rows[0].name}\nOutput language: ${language}\n${instructions[artifactType]}\n\nSources:\n${context}` },
+      { role: 'user', content: `Notebook: ${notebook.rows[0].name}\nOutput language: ${language}\n${generationInstructions}\n\nSources:\n${context}` },
     ], { temperature: 0.3, maxTokens: 3000, responseFormat: schema ? 'json_object' : 'text' });
     if (!output.trim()) throw new Error('Empty Studio result');
     const data = schema?.parse(JSON.parse(schema ? output.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '') : 'null'));

@@ -88,6 +88,51 @@ See [SECURITY.md](SECURITY.md) for security practices, [THREAT_MODEL.md](THREAT_
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
 
+## Studio media
+
+Studio uses the configured chat provider to plan content from ready notebook sources. Redis runs a dedicated media worker alongside the source workers. `STUDIO_WORKER_CONCURRENCY` defaults to 1 and can be increased to 2. Files and editable drafts are associated with their notebooks in PostgreSQL. Keep `STUDIO_MEDIA_DIR` (default `generated/studio`) on persistent storage and share that directory between the worker and API if they run separately.
+
+- Slide Deck exports editable PPTX and PDF. It supports 1–30 slides, and introduction and conclusion slides count toward the selected total. Set `STUDIO_PDF_FONT` to a TrueType font with the target script for PDF exports beyond the default Latin font.
+- Media rendering requires FFmpeg with MP3 encoding and ffprobe. Video also needs `libx264` and AAC. The backend uses the bundled FFmpeg executable where available. Set `STUDIO_FFMPEG` and `STUDIO_FFPROBE` for custom installations.
+- Video Overview plans its scenes and timing from notebook evidence. Choose from eight render styles, three aspect ratios, and 720p or 1080p. Keep storyboard review on to preview actual rendered frames, edit or reorder scenes, and then select **Approve and render MP4**. Turn review off to plan and render in one job.
+- Every video stores its generation seed. **Generate new variation** starts a fresh storyboard with a new seed. Reusing the displayed seed with the same notebook and configuration reopens the matching storyboard. Re-rendering the saved storyboard preserves its visual direction.
+- Studio draws assets locally from storyboard instructions, including concept-specific illustrations, timelines, schematic maps, and charts grounded in the supplied evidence. Upload a PNG, JPEG, or WebP to use an image in a scene. Speech cues drive object reveals and optional captions. Narration can be disabled. The worker reuses cached scene clips and speech when the inputs match.
+- A rendering job reports completion after verifying the exported files. Cancelling or retrying a job preserves any previous completed export. Media files are private to the notebook owner and use short-lived playback links.
+
+### Local speech with Piper
+
+Install [Piper](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_HTTP.md) and start its HTTP server. These two English voices support single narration and two-person dialogue. The Piper server keeps loaded models available for subsequent speech requests.
+
+```sh
+tts_dir="$HOME/.local/share/sourcepilot/tts"
+mkdir -p "$tts_dir/voices"
+python3 -m venv "$tts_dir/venv"
+"$tts_dir/venv/bin/python" -m pip install 'piper-tts[http]==1.9.0'
+(cd "$tts_dir/voices" && "$tts_dir/venv/bin/python" -m piper.download_voices en_US-lessac-medium en_US-ryan-medium)
+"$tts_dir/venv/bin/python" -m piper.http_server --host 127.0.0.1 --port 5098 \
+  --model en_US-lessac-medium --data-dir "$tts_dir/voices"
+```
+
+Add the following to the server’s `.env.local` and restart the backend. Run the Piper command in a separate terminal or service.
+
+```dotenv
+STUDIO_TTS_PROVIDER=piper
+STUDIO_PIPER_BASE_URL=http://127.0.0.1:5098
+```
+
+```sh
+curl -fsS http://127.0.0.1:5098/health
+curl -fsS http://127.0.0.1:5098/synthesize -H 'Content-Type: application/json' \
+  -d '{"text":"SourcePilot speech test.","voice":"en_US-ryan-medium"}' -o speech-test.wav
+ffprobe -v error -show_format speech-test.wav
+```
+
+Open **Settings → Text-to-speech** to select a server-configured provider and default voice for this browser, view the connection details, and test speech output. Provider endpoints, models, and keys are administered on the backend. Arivu continues to use the existing chat configuration.
+
+Piper and Kokoro voices are language-specific. Set `STUDIO_PIPER_VOICES` to comma-separated installed `voice@Language` entries when using other Piper models. OpenAI-compatible providers use `STUDIO_TTS_BASE_URL` ending in `/v1`, `STUDIO_TTS_MODEL`, and optionally `STUDIO_TTS_API_KEY` and `STUDIO_TTS_VOICES`. Set `STUDIO_TTS_PROVIDER=kokoro` for a [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) speech endpoint. Use `openai-tts` or `elevenlabs` with their existing server API keys, or `espeak` with `STUDIO_ESPEAK` set to the eSpeak NG executable for a lightweight local fallback.
+
+Audio Overview targets the selected duration. Actual timing varies with the source and narration. Providers with fewer than two voices in the selected language offer only single narration. The background music option uses a quiet generated instrumental bed.
+
 ## License
 
 Proprietary. All rights reserved.

@@ -1,11 +1,11 @@
 /* Dashboard-specific values keep the notebook workspace on its existing palette. */
 .dashboard-shell {
-  --dashboard-canvas: #f1eded;
-  --dashboard-sidebar: #fbf9f9;
-  --dashboard-workspace: #fcf7f7;
+  --dashboard-canvas: #edf2f4;
+  --dashboard-sidebar: #f9fcfd;
+  --dashboard-workspace: #f6fbfd;
   --dashboard-panel: rgb(255 255 255 / 78%);
   --dashboard-card: rgb(255 255 255 / 76%);
-  --dashboard-border: #e5d8da;
+  --dashboard-border: #d5e4ea;
   --dashboard-reflection: rgb(255 255 255 / 72%);
   --dashboard-glow: color-mix(in srgb, var(--brand-primary) 9%, transparent);
   --dashboard-hover: var(--accent-soft);
@@ -14,18 +14,18 @@
 }
 
 [data-theme="dark"] .dashboard-shell {
-  --dashboard-canvas: #080708;
-  --dashboard-sidebar: #0d0b0c;
-  --dashboard-workspace: #160d10;
-  --dashboard-panel: rgb(27 18 20 / 80%);
-  --dashboard-card: rgb(21 15 16 / 92%);
-  --dashboard-border: #3a272b;
+  --dashboard-canvas: #070a0c;
+  --dashboard-sidebar: #0a1014;
+  --dashboard-workspace: #0d1920;
+  --dashboard-panel: rgb(17 25 30 / 80%);
+  --dashboard-card: rgb(14 23 28 / 92%);
+  --dashboard-border: #253844;
   --dashboard-reflection: rgb(255 255 255 / 5%);
   --dashboard-glow: color-mix(in srgb, var(--brand-primary) 12%, transparent);
-  --dashboard-hover: #2a191c;
+  --dashboard-hover: #182e38;
   --dashboard-outline: var(--brand-border);
-  --dashboard-text-subtle: #b0a7aa;
-  --dashboard-text-muted: #a69da0;
+  --dashboard-text-subtle: #a7adb0;
+  --dashboard-text-muted: #9da2a6;
 }
 
 .dashboard-frame-canvas { height: 100dvh; }

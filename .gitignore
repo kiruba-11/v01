@@ -29,5 +29,6 @@ redis_data/
 tmp/
 temp/
 uploads/
+generated/studio/
 *.sqlite
 *.db

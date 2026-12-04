@@ -1,15 +1,19 @@
 import { useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Cpu, Database, Download, LogOut, Palette, RefreshCw, User } from 'lucide-react';
+import { ArrowLeft, AudioLines, Cpu, Database, Download, LogOut, Palette, RefreshCw, User } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuthStore } from '../store/auth';
 import { downloadFile } from '../lib/download';
 import api from '../lib/api';
+import ArivuIdentity from '../components/ArivuIdentity';
+import SpeechSettingsPanel from '../components/SpeechSettingsPanel';
+import '../styles/researchControls.css';
 
 const SECTIONS = [
   { id: 'account', label: 'Account', Icon: User },
   { id: 'ai', label: 'AI providers', Icon: Cpu },
+  { id: 'speech', label: 'Text-to-speech', Icon: AudioLines },
   { id: 'appearance', label: 'Appearance', Icon: Palette },
   { id: 'data', label: 'Data and storage', Icon: Database },
 ] as const;
@@ -28,6 +32,7 @@ function ProviderStatusPanel() {
   });
   return <>
     <h1>AI providers</h1>
+    <ArivuIdentity />
     <p className="work-muted">These settings come from the server configuration.</p>
     {status.isPending && <p role="status">Reading provider configuration…</p>}
     {status.isError && <p className="work-error" role="alert">Provider configuration could not load.</p>}
@@ -73,6 +78,7 @@ export default function SettingsPage() {
           <button className="work-button" onClick={logout}><LogOut size={16} /> Sign out</button>
         </>}
         {section === 'ai' && <ProviderStatusPanel />}
+        {section === 'speech' && <SpeechSettingsPanel userId={user?.id} />}
         {section === 'appearance' && <><h1>Appearance</h1><p className="work-muted">Choose a color theme for this browser.</p>
           <div className="work-actions">{(['light', 'dark'] as const).map(value => <button className="work-button" aria-pressed={theme === value} key={value} onClick={() => setTheme(value)}>{value === 'light' ? 'Light' : 'Dark'}</button>)}</div>
         </>}

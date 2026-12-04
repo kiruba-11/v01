@@ -27,7 +27,7 @@ export function useSavedPanelWidth(panel: 'navigation' | 'sources' | 'studio') {
   return [width, saveWidth] as const;
 }
 
-export function useSavedPanelVisibility(panel: 'sources' | 'sources-compact', defaultsToOpen: boolean) {
+export function useSavedPanelVisibility(panel: 'sources' | 'sources-compact' | 'studio' | 'studio-compact', defaultsToOpen: boolean) {
   const key = `sourcepilot.panel-visible.${panel}`;
   const [open, setOpen] = useState(() => {
     try {

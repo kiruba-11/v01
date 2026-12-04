@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import MarkdownRenderer from '../components/MarkdownRenderer';
+import { studyMarkdown } from '../lib/chatStudy';
 import { Copy, ExternalLink, ArrowLeft, MessageSquare, FileText, Clock } from 'lucide-react';
 
 export default function ShareView() {
@@ -292,7 +293,7 @@ export default function ShareView() {
                 ...(msg.role === 'user' ? { color: 'var(--text-primary)' } : {}),
               }}>
                 {msg.role === 'assistant' ? (
-                  <MarkdownRenderer content={msg.content} />
+                  <MarkdownRenderer content={studyMarkdown(msg.content)} />
                 ) : (
                   <div className="public-share-message" style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</div>
                 )}

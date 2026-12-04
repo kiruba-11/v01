@@ -1,7 +1,8 @@
+import { processStudioJob } from './studioMedia.js';
 import { processAudioJob, processVideoJob, processImageJob } from '../routes/media.js';
 import { getPool } from '../db/init.js';
 import { createLogger } from '../utils/logger.js';
-import { getRedisClient, processNextJob, completeJob, failJob, recoverStuckJobs, renewJobLease } from './jobQueue.js';
+import { getRedisClient, processNextJob, cancelJob, getJob, completeJob, failJob, recoverStuckJobs, renewJobLease } from './jobQueue.js';
 import { ocrImage, ocrPdf, processDocumentWithOcr } from './ocr.js';
 import { generateEmbedding } from './embeddings.js';
 import { createChunks } from './chunking.js';
@@ -40,14 +41,17 @@ export async function startWorker() {
   void recover();
   setInterval(recover, 60000).unref();
   for (let slot = 0; slot < concurrency; slot++) void processJobsLoop(slot);
+  const studioRequested = Number(process.env.STUDIO_WORKER_CONCURRENCY ?? 1);
+  const studioConcurrency = Number.isInteger(studioRequested) ? Math.max(1, Math.min(2, studioRequested)) : 1;
+  for (let slot = 0; slot < studioConcurrency; slot++) void processJobsLoop(slot, 'studio');
 }
 
-async function processJobsLoop(slot: number) {
+async function processJobsLoop(slot: number, lane: 'source' | 'studio' = 'source') {
   // Stagger idle Redis checks across workers.
   await sleep(slot * 125);
   while (true) {
     try {
-      const job = await processNextJob();
+      const job = await processNextJob(lane);
       if (!job) {
         await sleep(500);
         continue;
@@ -90,6 +94,12 @@ async function processJob(job: any) {
       case 'process_youtube':
         await processYouTubeJob(job);
         break;
+      case 'studio_media':
+        if (!await processStudioJob(job)) {
+          if ((await getJob(job.id))?.status !== 'cancelled') await cancelJob(job.id);
+          return;
+        }
+        break;
       case 'generate_audio':
         await processAudioJob(job.data.sourceId);
         break;
@@ -130,7 +140,7 @@ async function processJob(job: any) {
 }
 
 async function handleJobFailure(job: any, error: Error): Promise<void> {
-  if (['generate_audio', 'generate_video', 'generate_image'].includes(job.type)) return;
+  if (['generate_audio', 'generate_video', 'generate_image', 'studio_media'].includes(job.type)) return;
   const sourceId = job.data?.sourceId;
   if (!sourceId) {
     logger.warn('No sourceId in failed job, cannot update PostgreSQL', { jobId: job.id });

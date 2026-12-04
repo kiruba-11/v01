@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback, useId } from 'react';
 import TiltedCard from './TiltedCard';
 import { FileText, Plus, Trash2, Edit3, X, Save, Calendar, MoreVertical } from 'lucide-react';
 
@@ -11,12 +11,25 @@ interface Note {
   updatedAt: string;
 }
 
+export type NoteDraft = { title?: string; content?: string };
+
 interface NotesPanelProps {
   notebookId: string;
+  requestedNote?: NoteDraft;
 }
 
-export default function NotesPanel({ notebookId }: NotesPanelProps) {
-  const [notes, setNotes] = useState<Note[]>([]);
+export default function NotesPanel({ notebookId, requestedNote }: NotesPanelProps) {
+  const storageKey = `sourcepilot_notes_${notebookId}`;
+  const [notes, setNotes] = useState<Note[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
+  const editorId = useId();
+  const appliedDraft = useRef<NoteDraft>();
   const [activeNote, setActiveNote] = useState<Note | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -24,41 +37,33 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
 
-  // Load notes from localStorage per notebookId
-  useEffect(() => {
-    const savedNotes = localStorage.getItem(`sourcepilot_notes_${notebookId}`);
-    if (savedNotes) {
-      try {
-        setNotes(JSON.parse(savedNotes));
-      } catch (e) {
-        console.error('Failed to parse saved notes', e);
-      }
-    } else {
-      setNotes([]);
-    }
-  }, [notebookId]);
-
-  const saveNotesToStorage = (updatedNotes: Note[]) => {
+  const saveNotesToStorage = useCallback((updatedNotes: Note[]) => {
     setNotes(updatedNotes);
-    localStorage.setItem(`sourcepilot_notes_${notebookId}`, JSON.stringify(updatedNotes));
-  };
+    localStorage.setItem(storageKey, JSON.stringify(updatedNotes));
+  }, [storageKey]);
 
-  const handleCreateNote = () => {
+  const handleCreateNote = useCallback((draft?: NoteDraft) => {
+    const timestamp = new Date().toISOString();
     const newNote: Note = {
-      id: `note-${Date.now()}`,
+      id: crypto.randomUUID(),
       notebookId,
-      title: 'Untitled Note',
-      content: '',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      title: draft?.title || 'Untitled Note',
+      content: draft?.content ?? '',
+      createdAt: timestamp,
+      updatedAt: timestamp,
     };
-    const updated = [newNote, ...notes];
-    saveNotesToStorage(updated);
+    saveNotesToStorage([newNote, ...notes]);
     setActiveNote(newNote);
     setEditTitle(newNote.title);
     setEditContent(newNote.content);
     setIsEditing(true);
-  };
+  }, [notebookId, notes, saveNotesToStorage]);
+
+  useEffect(() => {
+    if (!requestedNote || appliedDraft.current === requestedNote) return;
+    appliedDraft.current = requestedNote;
+    handleCreateNote(requestedNote);
+  }, [requestedNote, handleCreateNote]);
 
   const handleSaveNote = () => {
     if (!activeNote) return;
@@ -100,12 +105,12 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
             Notebook Notes ({notes.length})
           </h2>
           <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
-            Interactive 3D Tilted Cards for your research notes and summaries.
+            Capture insights and save useful responses from Chat.
           </p>
         </div>
         <button className="work-button work-primary"
           type="button"
-          onClick={handleCreateNote}
+          onClick={() => handleCreateNote()}
         >
           <Plus style={{ width: '15px', height: '15px' }} /> New Note
         </button>
@@ -119,7 +124,7 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
           <p style={{ fontSize: '13px', margin: '0 0 16px 0' }}>Create your first note to capture insights and summaries.</p>
           <button className="work-button work-primary"
             type="button"
-            onClick={handleCreateNote}
+            onClick={() => handleCreateNote()}
           >
             Create Note
           </button>
@@ -128,7 +133,7 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))',
             gap: '16px',
             paddingBottom: '24px',
           }}
@@ -239,7 +244,7 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
                       >
                         Cancel
                       </button>
-                      <button className="work-button work-danger"
+                      <button className="work-button work-primary work-danger"
                         type="button"
                         onClick={(e) => handleDeleteNote(note.id, e)}
                       >
@@ -276,9 +281,10 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Note Title</label>
+                <label htmlFor={`${editorId}-title`} style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Note Title</label>
                 <input
                   type="text"
+                  id={`${editorId}-title`}
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
                   placeholder="Note title..."
@@ -287,8 +293,9 @@ export default function NotesPanel({ notebookId }: NotesPanelProps) {
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Note Content</label>
+                <label htmlFor={`${editorId}-content`} style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-secondary)' }}>Note Content</label>
                 <textarea
+                  id={`${editorId}-content`}
                   value={editContent}
                   onChange={(e) => setEditContent(e.target.value)}
                   placeholder="Write your note content here..."

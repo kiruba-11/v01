@@ -1,3 +1,5 @@
+import { parseGenerationCommand } from '../../../shared/chatCommands.js';
+import { completeChatRequest, streamChatRequest, validSourceSelection } from '../services/chatCommands.js';
 import { readAssistantContent } from '../services/assistantContent.js';
 import { chatRateLimiter } from '../middleware/rateLimit.js';
 import { Router, Request, Response } from 'express';
@@ -10,8 +12,6 @@ import {
   searchVectorChunks,
   searchKeywordChunks,
   rerankChunks,
-  generateRagAnswer,
-  generateRagAnswerStream,
   storeCitations,
   getCitationsForMessage,
   resolveReferences,
@@ -158,12 +158,18 @@ router.post('/:conversationId/messages', limitChat, async (req: Request, res: Re
   try {
     const { notebookId, conversationId } = req.params;
     const userId = (req as any).userId;
-    const { content, settings, images } = req.body;
+    const { content, settings, images, sourceIds } = req.body;
 
     if (!content || typeof content !== 'string') {
       res.status(400).json({ error: 'Message content is required' });
       return;
     }
+
+    if (!validSourceSelection(sourceIds)) {
+      res.status(400).json({ error: 'Choose valid notebook sources.' });
+      return;
+    }
+    const savedSettings = sourceIds?.length ? { ...settings, sourceIds } : settings;
 
     // Validate images if provided
     if (images && Array.isArray(images) && images.length > 0) {
@@ -223,19 +229,13 @@ router.post('/:conversationId/messages', limitChat, async (req: Request, res: Re
         [userMsgId, conversationId, content, images ? JSON.stringify(images) : null]
       );
 
-      // Resolve references in the query using conversation history
-      const resolvedQuery = await resolveReferences(content, history);
-
-      // Search relevant chunks for RAG with configurable limit (default 6, max 20)
-      const retrievalLimit = Math.min(Math.max(settings?.retrievalLimit || 6, 1), 20);
-      const relevantChunks = await searchRelevantChunks(client, notebookId, resolvedQuery, retrievalLimit);
-
-      // Generate RAG answer using conversation history and relevant chunks
-      const requestId = (req as any).requestId;
-      const { answer, citations } = await generateRagAnswer(resolvedQuery, relevantChunks, history, settings, images, requestId);
+      const resolvedQuery = parseGenerationCommand(content) ? content : await resolveReferences(content, history);
+      const { answer, citations, chunks: relevantChunks } = await completeChatRequest({
+        client, notebookId, content: resolvedQuery, history, settings, sourceIds, images, requestId: (req as any).requestId,
+      });
 
       // Generate follow-up questions
-      const followUps = await generateFollowUpQuestions(resolvedQuery, answer, citations);
+      const followUps = parseGenerationCommand(content)?.command.study ? [] : await generateFollowUpQuestions(resolvedQuery, answer, citations);
 
       // Calculate reliability indicator
       const reliability = calculateReliability(relevantChunks, citations);
@@ -246,7 +246,7 @@ router.post('/:conversationId/messages', limitChat, async (req: Request, res: Re
         `INSERT INTO messages (id, conversation_id, role, content, citations, settings, follow_ups, reliability)
          VALUES ($1, $2, 'assistant', $3, $4, $5, $6, $7)
          RETURNING id, role, content, citations, created_at`,
-        [assistantMsgId, conversationId, answer, JSON.stringify(citations), settings ? JSON.stringify(settings) : null, JSON.stringify(followUps), reliability]
+        [assistantMsgId, conversationId, answer, JSON.stringify(citations), savedSettings ? JSON.stringify(savedSettings) : null, JSON.stringify(followUps), reliability]
       );
 
       // Store citations in citations table
@@ -276,12 +276,18 @@ router.post('/:conversationId/messages/stream', limitChat, async (req: Request, 
   try {
     const { notebookId, conversationId } = req.params;
     const userId = (req as any).userId;
-    const { content, settings, images } = req.body;
+    const { content, settings, images, sourceIds } = req.body;
 
     if (!content || typeof content !== 'string') {
       res.status(400).json({ error: 'Message content is required' });
       return;
     }
+
+    if (!validSourceSelection(sourceIds)) {
+      res.status(400).json({ error: 'Choose valid notebook sources.' });
+      return;
+    }
+    const savedSettings = sourceIds?.length ? { ...settings, sourceIds } : settings;
 
     // Validate images if provided
     if (images && Array.isArray(images) && images.length > 0) {
@@ -341,10 +347,6 @@ router.post('/:conversationId/messages/stream', limitChat, async (req: Request, 
         [userMsgId, conversationId, content, images ? JSON.stringify(images) : null]
       );
 
-      // Search relevant chunks for RAG with configurable limit (default 6, max 20)
-      const retrievalLimit = Math.min(Math.max(settings?.retrievalLimit || 6, 1), 20);
-      const relevantChunks = await searchRelevantChunks(client, notebookId, content, retrievalLimit);
-
       // Set up SSE headers
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -354,23 +356,33 @@ router.post('/:conversationId/messages/stream', limitChat, async (req: Request, 
       let citations: Citation[] = [];
       let citedChunks: SearchResult[] = [];
       let fullAnswer = '';
-      for await (const event of generateRagAnswerStream(
-        content, relevantChunks, history, settings, images, (req as any).requestId, abort.signal
-      )) {
-        if (res.destroyed) return;
-        if (event.type === 'start') {
-          citations = event.citations;
-          citedChunks = event.chunks;
-          res.write(`data: ${JSON.stringify({ type: 'start', citations, userMessageId: userMsgId })}\n\n`);
-        } else {
-          fullAnswer += event.content;
-          res.write(`data: ${JSON.stringify(event)}\n\n`);
+      res.flushHeaders();
+      res.write(`data: ${JSON.stringify({ type: 'accepted', userMessageId: userMsgId })}\n\n`);
+      const heartbeat = setInterval(() => {
+        if (!res.destroyed) res.write(': processing sources\n\n');
+      }, 15000);
+      try {
+        for await (const event of streamChatRequest({
+          client, notebookId, content, history, settings, sourceIds, images, requestId: (req as any).requestId, signal: abort.signal,
+        })) {
+          if (res.destroyed) return;
+          if (event.type === 'start') {
+            citations = event.citations;
+            citedChunks = event.chunks;
+            res.write(`data: ${JSON.stringify({ type: 'start', citations, userMessageId: userMsgId })}\n\n`);
+          } else {
+            fullAnswer += event.content;
+            res.write(`data: ${JSON.stringify(event)}\n\n`);
+          }
         }
+      } finally {
+        clearInterval(heartbeat);
       }
+      if (res.destroyed || abort.signal.aborted) return;
       if (!fullAnswer.trim()) throw new Error('The provider returned an empty response');
 
       // Generate follow-up questions
-      const followUps = await generateFollowUpQuestions(content, fullAnswer, citations);
+      const followUps = parseGenerationCommand(content)?.command.study ? [] : await generateFollowUpQuestions(content, fullAnswer, citations);
 
       // Calculate reliability indicator
       const reliability = calculateReliability(citedChunks, citations);
@@ -380,7 +392,7 @@ router.post('/:conversationId/messages/stream', limitChat, async (req: Request, 
       await client.query(
         `INSERT INTO messages (id, conversation_id, role, content, citations, settings, follow_ups, reliability)
          VALUES ($1, $2, 'assistant', $3, $4, $5, $6, $7)`,
-        [assistantMsgId, conversationId, fullAnswer, JSON.stringify(citations), settings ? JSON.stringify(settings) : null, JSON.stringify(followUps), reliability]
+        [assistantMsgId, conversationId, fullAnswer, JSON.stringify(citations), savedSettings ? JSON.stringify(savedSettings) : null, JSON.stringify(followUps), reliability]
       );
 
       // Store citations in citations table
@@ -491,16 +503,17 @@ router.post('/:conversationId/messages/:messageId/regenerate', limitChat, async 
         images: r.images ? (Array.isArray(r.images) ? r.images : JSON.parse(r.images)) : undefined
       }));
 
-      // Search relevant chunks with configurable limit
-      const retrievalLimit = Math.min(Math.max(settings?.retrievalLimit || 6, 1), 20);
-      const relevantChunks = await searchRelevantChunks(client, notebookId, userMessage.content, retrievalLimit);
-
-      // Generate new answer
-      const requestId = (req as any).requestId;
-      const { answer, citations } = await generateRagAnswer(userMessage.content, relevantChunks, history, settings, userMessage.images, requestId);
+      const previousSettings = originalMessage.settings;
+      const priorSelection = previousSettings?.sourceIds;
+      const sourceIds = validSourceSelection(priorSelection) ? priorSelection : undefined;
+      const savedSettings = sourceIds?.length ? { ...previousSettings, ...settings, sourceIds } : settings ?? previousSettings;
+      const { answer, citations, chunks: relevantChunks } = await completeChatRequest({
+        client, notebookId, content: userMessage.content, history, settings: settings ?? previousSettings, sourceIds,
+        images: userMessage.images, requestId: (req as any).requestId,
+      });
 
       // Generate follow-up questions
-      const followUps = await generateFollowUpQuestions(userMessage.content, answer, citations);
+      const followUps = parseGenerationCommand(userMessage.content)?.command.study ? [] : await generateFollowUpQuestions(userMessage.content, answer, citations);
 
       // Calculate reliability indicator
       const reliability = calculateReliability(relevantChunks, citations);
@@ -511,7 +524,7 @@ router.post('/:conversationId/messages/:messageId/regenerate', limitChat, async 
          SET content = $1, citations = $2, settings = $3, follow_ups = $4, reliability = $5
          WHERE id = $6
          RETURNING id, role, content, citations, follow_ups, reliability, created_at`,
-        [answer, JSON.stringify(citations), settings ? JSON.stringify(settings) : null, JSON.stringify(followUps), reliability, messageId]
+        [answer, JSON.stringify(citations), savedSettings ? JSON.stringify(savedSettings) : null, JSON.stringify(followUps), reliability, messageId]
       );
 
       // Store updated citations
@@ -701,7 +714,7 @@ router.get('/debug/retrieval', async (req: Request, res: Response) => {
   try {
     const { notebookId } = req.params;
     const userId = (req as any).userId;
-    const { query, limit = 6 } = req.query;
+    const { query, limit = 6, view, sourceIds: selected, relevance } = req.query;
 
     if (!query || typeof query !== 'string') {
       res.status(400).json({ error: 'Query parameter is required' });
@@ -724,6 +737,28 @@ router.get('/debug/retrieval', async (req: Request, res: Response) => {
       }
 
       const retrievalLimit = Math.min(Math.max(parseInt(limit as string) || 6, 1), 20);
+
+      if (view === 'search') {
+        const sourceIds = typeof selected === 'string' ? selected.split(',') : [];
+        if ((selected !== undefined && typeof selected !== 'string') || !validSourceSelection(sourceIds)) {
+          res.status(400).json({ error: 'Invalid source selection.' });
+          return;
+        }
+        const candidates = relevance === 'keyword'
+          ? await searchKeywordChunks(client, notebookId, query, retrievalLimit * 3, sourceIds)
+          : relevance === 'semantic'
+            ? await searchVectorChunks(client, notebookId, query, retrievalLimit, sourceIds)
+            : await searchRelevantChunks(client, notebookId, query, retrievalLimit, sourceIds, false);
+        const score = (result: SearchResult) => relevance === 'keyword' ? result.keywordScore
+          : relevance === 'semantic' ? result.vectorScore : undefined;
+        const results = relevance === 'keyword' ? candidates.sort((a, b) => (score(b) ?? 0) - (score(a) ?? 0)) : candidates;
+        res.json({ results: results.slice(0, retrievalLimit).map(result => ({
+          id: result.id, sourceId: result.source_id, title: result.file_name,
+          snippet: result.content.slice(0, 350), location: result.location_metadata,
+          relevance: score(result),
+        })) });
+        return;
+      }
 
       // Run vector search
       const vectorResults = await searchVectorChunks(client, notebookId, query, retrievalLimit * 2);

@@ -49,6 +49,7 @@ import healthRoutes from './routes/health.js';
 import sourcesRoutes from './routes/sources.js';
 import chatRoutes from './routes/chat.js';
 import studioRoutes from './routes/studio.js';
+import speechSettingsRoutes from './routes/speechSettings.js';
 import providersRoutes from './routes/providers.js';
 import notesRoutes from './routes/notes.js';
 import researchRoutes from './routes/research.js';
@@ -116,6 +117,8 @@ app.use('/api', limiter);
 app.use('/api/v1/health', healthRoutes);
 // Legacy routes for backward compatibility
 app.use('/api/health', healthRoutes);
+app.use('/api/v1/settings/speech', speechSettingsRoutes);
+app.use('/api/settings/speech', speechSettingsRoutes);
 
 // Auth routes
 app.use('/api/v1/auth', authRoutes);

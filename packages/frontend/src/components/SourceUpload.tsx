@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import { FileUp, Globe, Plus, X } from 'lucide-react';
+import { FileUp, Globe, Plus, SquarePlay, X } from 'lucide-react';
 import api from '../lib/api';
 import { formatSourceSize, sourceStatusLabel, sourceTypeInfo, type NotebookSource } from './SourceList';
 
@@ -27,6 +27,7 @@ const SUPPORTED_LANGUAGES = [
 
 interface SourceUploadProps {
   notebookId: string;
+  collapsed?: boolean;
   sources?: NotebookSource[];
   onUploadComplete: () => void;
   onTransfersChange?: (transfers: SourceTransfer[]) => void;
@@ -80,10 +81,11 @@ function uploadError(error: unknown) {
   return 'Could not add this source. Try again.';
 }
 
-export default function SourceUpload({ notebookId, sources = [], onUploadComplete, onTransfersChange }: SourceUploadProps) {
+export default function SourceUpload({ notebookId, collapsed = false, sources = [], onUploadComplete, onTransfersChange }: SourceUploadProps) {
   const formId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const urlInput = useRef<HTMLInputElement>(null);
   const submitting = useRef(false);
   const dragDepth = useRef(0);
   const [expanded, setExpanded] = useState(false);
@@ -112,6 +114,16 @@ export default function SourceUpload({ notebookId, sources = [], onUploadComplet
 
   function closeDialog() {
     dialog.current?.close();
+  }
+
+  function openDialog(initialMode?: 'file' | 'url') {
+    if (initialMode && !submitting.current) {
+      setMode(initialMode);
+      setValidation([]);
+    }
+    dialog.current?.showModal();
+    setExpanded(true);
+    if (initialMode === 'url') requestAnimationFrame(() => urlInput.current?.focus());
   }
 
   function selectFiles(files: FileList | File[]) {
@@ -232,10 +244,19 @@ export default function SourceUpload({ notebookId, sources = [], onUploadComplet
   const accept = options.data?.formats.flatMap(format => [...format.extensions.map(extension => `.${extension}`), format.mimeType]).join(',');
 
   return <section className="source-upload" aria-label="Add sources">
-    <button className="work-button work-primary" type="button" aria-haspopup="dialog" aria-expanded={expanded} aria-controls={formId}
-      onClick={() => { dialog.current?.showModal(); setExpanded(true); }}>
+    {collapsed ? <div className="notebook-rail-actions">
+      <button className="notebook-rail-button" type="button" aria-label="Add sources" title="Add sources"
+        aria-haspopup="dialog" aria-controls={formId} onClick={() => openDialog('file')}>
+        <Plus size={20} aria-hidden="true" />
+      </button>
+      <button className="notebook-rail-button" type="button" aria-label="Add YouTube source" title="Add YouTube source"
+        aria-haspopup="dialog" aria-controls={formId} disabled={uploading} onClick={() => openDialog('url')}>
+        <SquarePlay size={20} aria-hidden="true" />
+      </button>
+    </div> : <button className="work-button work-primary" type="button" aria-haspopup="dialog" aria-expanded={expanded} aria-controls={formId}
+      onClick={() => openDialog()}>
       <Plus size={16} aria-hidden="true" /> Add sources
-    </button>
+    </button>}
 
     <dialog ref={dialog} className="source-upload-dialog" aria-labelledby={`${formId}-title`} onClose={() => {
       setExpanded(false);
@@ -275,7 +296,7 @@ export default function SourceUpload({ notebookId, sources = [], onUploadComplet
           {options.isError && <button className="work-button" type="button" onClick={() => void options.refetch()}>Retry loading formats</button>}
         </> : <label className="source-upload-field">
           Web or YouTube URL
-          <input type="url" required disabled={uploading} value={url} placeholder="https://example.com" onChange={event => setUrl(event.target.value)} />
+          <input ref={urlInput} type="url" required disabled={uploading} value={url} placeholder="https://example.com" onChange={event => setUrl(event.target.value)} />
         </label>}
 
         {validation.length > 0 && <ul className="source-upload-errors" role="alert">

@@ -2,5 +2,9 @@ tsconfig.json
 dist/
 src/**/*.test.ts
 !src/__tests__/source-upload.test.ts
+!src/services/chatCommands.test.ts
+!src/services/studioSlides.test.ts
+!src/services/studioSpeech.test.ts
+!src/services/studioStoryboard.test.ts
 .env
 .env.local

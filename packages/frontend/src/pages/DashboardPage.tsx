@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArchiveRestore, ArrowUpRight, BookOpen, Clock3, FileText, FlaskConical, LayoutGrid, Library, LogOut, MessageSquare, NotebookPen, PanelLeft, Plus, Search, Settings, Star, Trash2, X } from 'lucide-react';
 import { isAxiosError } from 'axios';
@@ -64,6 +64,7 @@ export default function DashboardPage() {
 
 function Dashboard({ accountId, name, email }: { accountId: string; name?: string; email?: string }) {
   const navigate = useNavigate();
+  const { state: locationState } = useLocation();
   const logout = useAuthStore(state => state.logout);
   const client = useQueryClient();
   const { showToast } = useToast();
@@ -78,7 +79,10 @@ function Dashboard({ accountId, name, email }: { accountId: string; name?: strin
   const [creationEntry, setCreationEntry] = useState<WorkspaceEntry>();
   const [sort, setSort] = useState('updated');
   const [filter, setFilter] = useState('all');
-  const [showCreate, setShowCreate] = useState(false);
+  const [showCreate, setShowCreate] = useState(() => locationState?.createNotebook === true);
+  useEffect(() => {
+    if (locationState?.createNotebook === true) navigate('/dashboard', { replace: true });
+  }, [locationState, navigate]);
   const [title, setTitle] = useState('');
   const [template, setTemplate] = useState<keyof typeof TEMPLATES>('blank');
   const [description, setDescription] = useState('');
@@ -93,8 +97,8 @@ function Dashboard({ accountId, name, email }: { accountId: string; name?: strin
     localStorage.setItem(storageKey, JSON.stringify(preferences));
   }, [storageKey, preferences]);
   useEffect(() => {
-    if (showCreate) createDialog.current?.showModal();
-    else createDialog.current?.close();
+    if (showCreate && !createDialog.current?.open) createDialog.current?.showModal();
+    else if (!showCreate) createDialog.current?.close();
   }, [showCreate]);
   useEffect(() => {
     if (confirmation) deleteDialog.current?.showModal();
@@ -341,7 +345,7 @@ function Dashboard({ accountId, name, email }: { accountId: string; name?: strin
       <dialog className="work-dialog" ref={deleteDialog} onCancel={event => { if (changeTrash.isPending) event.preventDefault(); else setConfirmation(undefined); }}>
         <h2>Move notebook to Trash?</h2>
         <p>You can restore <strong>{confirmation?.name}</strong> and its sources from Trash.</p>
-        <footer className="work-actions"><button className="work-button" disabled={changeTrash.isPending} onClick={() => setConfirmation(undefined)}>Cancel</button><button className="work-button work-danger" disabled={changeTrash.isPending || !confirmation} onClick={() => confirmation && changeTrash.mutate({ notebook: confirmation, trashed: true })}>Move to Trash</button></footer>
+        <footer className="work-actions"><button className="work-button" disabled={changeTrash.isPending} onClick={() => setConfirmation(undefined)}>Cancel</button><button className="work-button work-primary work-danger" disabled={changeTrash.isPending || !confirmation} onClick={() => confirmation && changeTrash.mutate({ notebook: confirmation, trashed: true })}>Move to Trash</button></footer>
       </dialog>
     </div>
   </div>;

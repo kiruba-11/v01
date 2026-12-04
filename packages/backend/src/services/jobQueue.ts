@@ -71,6 +71,7 @@ export interface JobData {
 
 // Queue name
 const QUEUE_NAME = 'source_processing';
+const STUDIO_QUEUE = 'studio_media_processing';
 const PROCESSING_QUEUE = 'source_processing_active';
 const DEAD_LETTER_QUEUE = 'dead_letter';
 
@@ -124,10 +125,11 @@ export async function enqueueJob(
   };
 
   const score = Date.now() / 10000 + ((options.delay ?? 0) - priority) / 10;
+  const queue = data.action === 'studio_media' ? STUDIO_QUEUE : QUEUE_NAME;
   const writes = client.multi()
     .hset(jobId, { ...job, data: JSON.stringify(data) })
     .set(`idempotency:${idempotencyKey}`, jobId, 'EX', 86400 * 7)
-    .zadd(QUEUE_NAME, score, jobId)
+    .zadd(queue, score, jobId)
     .sadd(`job_types:${data.action}`, jobId);
 
   if (data.sourceId) writes.sadd(`source_jobs:${data.sourceId}`, jobId);
@@ -155,7 +157,7 @@ export async function enqueueJob(
 /**
  * Process the next job from the queue
  */
-export async function processNextJob(): Promise<Job | null> {
+export async function processNextJob(lane: 'source' | 'studio' = 'source'): Promise<Job | null> {
   const client = getRedisClient();
 
   // Use Lua script for atomic move from pending to processing
@@ -174,7 +176,7 @@ export async function processNextJob(): Promise<Job | null> {
   const timestamp = Date.now() / 10000;
 
   try {
-    const result = await client.eval(luaScript, 2, QUEUE_NAME, PROCESSING_QUEUE, timestamp, now) as string | null;
+    const result = await client.eval(luaScript, 2, lane === 'studio' ? STUDIO_QUEUE : QUEUE_NAME, PROCESSING_QUEUE, timestamp, now) as string | null;
 
     if (!result) {
       return null;
@@ -187,7 +189,7 @@ export async function processNextJob(): Promise<Job | null> {
 
     if (!jobData || Object.keys(jobData).length === 0) {
       // Job was removed, try next
-      return processNextJob();
+      return processNextJob(lane);
     }
 
     const job: Job = {
@@ -365,7 +367,7 @@ export async function failJob(jobId: string, error: string): Promise<boolean> {
       error,
       progressMessage: `Retrying (attempt ${newAttempts + 1}/${maxAttempts}): ${error}`,
     })
-    .zadd(QUEUE_NAME, (Date.now() + delaySeconds * 1000) / 10000, jobId)
+    .zadd(type === 'studio_media' ? STUDIO_QUEUE : QUEUE_NAME, (Date.now() + delaySeconds * 1000) / 10000, jobId)
     .exec();
 
   // Broadcast job retry via WebSocket
@@ -456,6 +458,7 @@ export async function cancelJob(jobId: string): Promise<void> {
 
   // Remove from queue if still pending
   await client.zrem(QUEUE_NAME, jobId);
+  await client.zrem(STUDIO_QUEUE, jobId);
   await client.zrem(PROCESSING_QUEUE, jobId);
 
   // Mark as cancelled
@@ -502,12 +505,13 @@ export async function recoverStuckJobs(maxAgeMinutes: number = 2): Promise<numbe
       redis.call('ZREM', KEYS[1], id)
       if redis.call('HGET', id, 'status') == 'processing' then
         redis.call('HSET', id, 'status', 'pending')
-        redis.call('ZADD', KEYS[2], ARGV[2], id)
+        local queue = redis.call('HGET', id, 'type') == 'studio_media' and KEYS[3] or KEYS[2]
+        redis.call('ZADD', queue, ARGV[2], id)
         recovered = recovered + 1
       end
     end
     return recovered
-  `, 2, PROCESSING_QUEUE, QUEUE_NAME, (now - maxAgeMinutes * 60000) / 10000, now / 10000) as number;
+  `, 3, PROCESSING_QUEUE, QUEUE_NAME, STUDIO_QUEUE, (now - maxAgeMinutes * 60000) / 10000, now / 10000) as number;
   if (recovered) logger.info('Recovered interrupted jobs', { recovered });
   return recovered;
 }
