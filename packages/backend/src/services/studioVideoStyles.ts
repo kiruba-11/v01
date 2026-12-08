@@ -1,7 +1,8 @@
 import type { Image } from '@napi-rs/canvas';
 import type { Cue } from './studioAudio.js';
 import type { Scene, VideoDirection, ResolvedVideoRequest } from './studioMediaTypes.js';
-import { box, clamp, cover, disk, ease, identifyObject, illustration, line, sceneDirection, type Box, type Canvas } from './studioVisualAssets.js';
+import { box, clamp, cover, disk, ease, identifyObject, illustration, line, sceneDirection, sceneObjectKind, type Box, type Canvas } from './studioVisualAssets.js';
+import { activeCharacterBeat, actorProgress, characterIdentity, defaultCharacterDirection, drawCharacter } from './studioCharacters.js';
 
 type Theme = { bg: string; ink: string; accent: string; alt: string; surface: string };
 const themes: Record<ResolvedVideoRequest['style'], Theme> = {
@@ -13,6 +14,11 @@ const themes: Record<ResolvedVideoRequest['style'], Theme> = {
   '3d': { bg: '#0b1325', ink: '#edf5ff', accent: '#79c7ff', alt: '#ccb8ff', surface: '#213552' },
   editorial: { bg: '#f0e3d0', ink: '#231a1f', accent: '#9d3e2a', alt: '#2a5046', surface: '#fffaed' },
   reference: { bg: '#fff2de', ink: '#211a1e', accent: '#b43c21', alt: '#233e9d', surface: '#ffffff' },
+  stickman: { bg: '#faf2df', ink: '#292631', accent: '#a63931', alt: '#415e76', surface: '#fcf7ea' },
+  character: { bg: '#cce6dc', ink: '#24343c', accent: '#934644', alt: '#386477', surface: '#ffe5b4' },
+  'whiteboard-story': { bg: '#f9f7f0', ink: '#32302b', accent: '#4964a0', alt: '#b04b32', surface: '#ffffff' },
+  cinematic: { bg: '#101426', ink: '#fff4db', accent: '#ecae6b', alt: '#8ecae7', surface: '#283d56' },
+  educational: { bg: '#e7f4fa', ink: '#183446', accent: '#106a74', alt: '#ae492f', surface: '#fbffff' },
 };
 const mood: Record<VideoDirection['palette'], string> = { warm: '#ed965f', cool: '#9ac9ff', earth: '#93ae7a', mono: '#9da3ae' };
 type Frame = {
@@ -25,9 +31,9 @@ function jitter(seed: number, n: number) {
   return ((x ^ (x >>> 16)) >>> 0) / 0x100000000;
 }
 function words(text: string) { return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' '); }
-export function revealTime(object: VideoDirection['objects'][number], cues: Cue[], duration: number) {
+export function revealTime(object: { reveal: number; mention?: string; label?: string }, cues: Cue[], duration: number) {
   const at = object.reveal * duration;
-  const phrase = words(object.mention ?? object.label);
+  const phrase = words(object.mention ?? object.label ?? '');
   if (!phrase) return at;
   const combined = words(cues.map(cue => cue.text).join(' '));
   if (!(' ' + combined + ' ').includes(' ' + phrase + ' ')) return at;
@@ -169,7 +175,7 @@ function filmObject(f: Frame, object: ReturnType<typeof objects>[number], x: num
   if (object.alpha <= 0) return;
   ctx.save(); ctx.globalAlpha *= object.alpha;
   const lift = (1 - object.alpha) * 23;
-  illustration(ctx, object.kind, x, y - lift, size, n % 2 ? theme.alt : theme.accent,
+  illustration(ctx, sceneObjectKind(object.label, object.kind), x, y - lift, size, n % 2 ? theme.alt : theme.accent,
     outline ? theme.alt : theme.bg, time + n * 0.25, outline);
   ctx.restore();
 }
@@ -464,7 +470,189 @@ function reference(f: Frame) {
   line(ctx, a.x + a.w / 2 - markerW / 2, title.y + title.h, a.x + a.w / 2 + markerW / 2, title.y + title.h - 4, theme.accent, 6);
 }
 
-const renderers = { motion, documentary, infographic, illustrated, whiteboard, '3d': spatial, editorial, reference };
+function bubble(f: Frame, value: string, x: number, y: number, width: number) {
+  const { ctx, theme } = f;
+  const b = { x: x - width / 2, y, w: width, h: 39 };
+  box(ctx, { ...b, x: b.x + 2, y: y + 4 }, theme.ink + '45', 11);
+  box(ctx, b, theme.surface, 10);
+  ctx.fillStyle = theme.surface; ctx.beginPath(); ctx.moveTo(x - 7, y + 37); ctx.lineTo(x + 9, y + 37);
+  ctx.lineTo(x + 5, y + 46); ctx.closePath(); ctx.fill();
+  text(ctx, value, x, y, width - 13, 39, theme.ink, 'sans-serif', 15, 2, 'center');
+}
+
+function characterStage(f: Frame, rig: 'stickman' | 'character') {
+  const { ctx, theme, time } = f;
+  const stick = rig === 'stickman';
+  const { title, content } = zones(f);
+  panelTitle(f, title, stick ? 'serif' : 'sans-serif', stick ? 'left' : 'center', stick ? 63 : 72);
+  const stage = fit(content, 0.015, 0.015, 0.97, 0.91);
+  box(ctx, stage, theme.surface, stick ? 5 : 21);
+  camera(f, stage, () => {
+    const ground = stage.y + stage.h * 0.85;
+    const adultScale = Math.min(stage.h / (f.dir.composition === 'hero' ? 205 : 235), stage.w / (f.tall ? 266 : 330), 2.85);
+    if (stick) {
+      for (let y = stage.y + 15; y < ground; y += 23) line(ctx, stage.x + 6, y, stage.x + stage.w - 6, y, '#bc9b682c', 1);
+      line(ctx, stage.x + stage.w * 0.12, stage.y, stage.x + stage.w * 0.12, ground, '#c36c583d', 1.5);
+    } else {
+      const depth = ctx.createLinearGradient(stage.x, stage.y, stage.x, ground);
+      depth.addColorStop(0, '#98c9d0'); depth.addColorStop(1, '#e0eed6');
+      ctx.fillStyle = depth; ctx.fillRect(stage.x, stage.y, stage.w, ground - stage.y);
+      for (let n = 0; n < 5; n++) {
+        const x = stage.x + stage.w * (n + 0.5) / 5 + Math.sin(time * 0.54 + n) * 5;
+        box(ctx, { x, y: stage.y + stage.h * (0.12 + n % 2 * 0.08), w: stage.w * 0.09, h: stage.h * 0.44 }, '#ffffff36', 17);
+      }
+      box(ctx, { x: stage.x, y: ground, w: stage.w, h: stage.y + stage.h - ground }, '#d6a374');
+    }
+    line(ctx, stage.x + 6, ground, stage.x + stage.w - 6, ground, stick ? '#4a3f32' : '#99674e', stick ? 2 : 4);
+    const props = objects(f);
+    const propSize = Math.min(stage.w * 0.27, stage.h * 0.34, 149);
+    const focusX = stage.x + stage.w * 0.50;
+    const focusY = stage.y + stage.h * (f.tall ? 0.25 : 0.32);
+    const cast = (f.dir.characters?.length ? f.dir.characters : defaultCharacterDirection(f.scene)).slice(0, 2);
+    const acts = cast.map(actor => activeCharacterBeat(actor, f.time, beat => revealTime(beat, f.cues, f.scene.duration)));
+    const handOff = acts.find(entry => entry.beat.action === 'hand-off');
+    const first = props[0];
+    if (first) {
+      const transfer = handOff ? ease((time - handOff.at) / 1.1) : 0;
+      const x = focusX + (handOff ? (transfer - 0.5) * stage.w * 0.38 : 0);
+      const y = focusY + (handOff ? Math.sin(Math.PI * transfer) * -stage.h * 0.1 : 0);
+      filmObject(f, first, x, y - 4, propSize, 0, stick);
+      text(ctx, first.label, x, y + propSize * 0.44, Math.min(stage.w * 0.42, 168), 28, theme.ink, stick ? 'serif' : 'sans-serif', 17, 2, 'center');
+    }
+    props.slice(1, 4).forEach((prop, index) => {
+      if (prop.alpha <= 0.1) return;
+      const x = stage.x + (0.13 + index * 0.36) * stage.w;
+      filmObject(f, prop, x, stage.y + stage.h * 0.10, Math.min(propSize * 0.46, 49), index + 1, stick);
+    });
+    const poses = cast.map((actor, n) => {
+      const wanted = actor.position === 'left' ? 0.20 : actor.position === 'right' ? 0.80 : 0.50;
+      const collides = cast.length > 1 && (actor.position === cast[1 - n].position || cast.some(item => item.position === 'center'));
+      const fraction = collides ? (n ? 0.79 : 0.21) : wanted;
+      const { beat, at } = acts[n];
+      const face = fraction > 0.5 ? -1 : 1;
+      const walk = beat.action === 'walk' ? (actorProgress(time, at) - 0.5) * stage.w * 0.10 * face : 0;
+      const x = stage.x + stage.w * fraction + walk;
+      const scale = actor.role === 'learner' ? adultScale * 0.89 : adultScale;
+      return { actor, beat, at, x, face, scale };
+    });
+    for (const pose of poses) {
+      const identity = characterIdentity(f.request.seed ?? 0, pose.actor.role, f.request.characterStyle);
+      drawCharacter(ctx, identity, rig, pose.beat, pose.x, ground, pose.scale, pose.face, time, time - pose.at);
+    }
+    for (const pose of poses) {
+      if (!pose.beat.bubble || time - pose.at > 4) continue;
+      const w = Math.min(stage.w * 0.37, 175);
+      const x = Math.max(stage.x + w / 2 + 4, Math.min(stage.x + stage.w - w / 2 - 4, pose.x));
+      bubble(f, pose.beat.bubble, x, Math.max(stage.y + 15, ground - 145 * pose.scale - 48), w);
+    }
+  });
+}
+
+function whiteboardStory(f: Frame) {
+  const { ctx, theme, progress } = f;
+  const { title, content } = zones(f);
+  panelTitle(f, title, 'cursive', 'center', 64);
+  const paper = fit(content, 0.025, 0.015, 0.95, 0.91);
+  box(ctx, paper, '#dcd8ca', 9);
+  box(ctx, { ...paper, y: paper.y - 3 }, theme.surface, 8);
+  const list = objects(f), points = slots(f, fit(paper, 0.10, 0.14, 0.80, 0.67), list.length);
+  const size = Math.min(106, paper.h * (f.tall ? 0.27 : 0.31), paper.w * 0.67 / Math.max(list.length, 2));
+  const plot = fit(paper, 0.09, 0.08, 0.82, 0.80);
+  if (chart(f, plot)) return;
+  list.forEach((node, n) => {
+    const point = points[n], draw = Math.max(0, ease((f.time - node.at + (n === 0 ? 0.28 : 0)) / 0.98));
+    if (n > 0 && draw > 0) {
+      const prior = points[n - 1];
+      line(ctx, prior.x, prior.y, prior.x + (point.x - prior.x) * draw, prior.y + (point.y - prior.y) * draw, theme.accent, 2.5);
+    }
+    const y = point.y - size / 2;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(point.x - size / 2, y, size * draw, size); ctx.clip();
+    illustration(ctx, sceneObjectKind(node.label, node.kind), point.x, point.y, size, theme.ink, theme.accent, f.time, true);
+    ctx.restore();
+    if (draw > 0.82) text(ctx, node.label, point.x, y + size + 7,
+      Math.min(paper.w / Math.min(3, list.length) - 4, 146), 34, theme.alt, 'cursive', 19, 2, 'center');
+    if (draw > 0 && draw < 0.98) {
+      const tipX = point.x - size / 2 + size * draw, tipY = point.y + Math.sin(draw * Math.PI * 3) * size * 0.28;
+      line(ctx, tipX, tipY, tipX + 17, tipY + 15, theme.ink, 5);
+      disk(ctx, tipX, tipY, 3.1, theme.alt);
+    }
+  });
+  line(ctx, paper.x + 22, paper.y + paper.h - 13, paper.x + paper.w * (0.10 + 0.84 * progress), paper.y + paper.h - 13, theme.alt, 2);
+}
+
+function cinematic(f: Frame) {
+  const { ctx, theme, time, image, area } = f;
+  const stage = fit(area, 0, 0.02, 1, 0.76);
+  const stripe = ctx.createLinearGradient(stage.x, stage.y, stage.x, stage.y + stage.h);
+  stripe.addColorStop(0, '#1b2745'); stripe.addColorStop(0.60, '#634f54'); stripe.addColorStop(1, '#293c51');
+  ctx.fillStyle = stripe; ctx.fillRect(stage.x, stage.y, stage.w, stage.h);
+  camera(f, stage, () => {
+    if (image) cover(ctx, image, stage, 1.13 + 0.05 * ease(f.progress));
+    else {
+      for (let depth = 0; depth < 3; depth++) {
+        ctx.fillStyle = ['#c08f7838', '#40516bd2', '#23394be6'][depth];
+        const y = stage.y + stage.h * (0.57 + depth * 0.12);
+        ctx.beginPath(); ctx.moveTo(stage.x - 16, stage.y + stage.h + 9);
+        for (let step = 0; step <= 9; step++) {
+          const x = stage.x - 20 + step * (stage.w + 40) / 9 + (time - 2) * (depth + 1) * 2.2;
+          ctx.lineTo(x, y - stage.h * jitter(f.seed + depth, step + 84) * 0.16);
+        }
+        ctx.lineTo(stage.x + stage.w + 15, stage.y + stage.h + 9); ctx.closePath(); ctx.fill();
+      }
+    }
+    const list = objects(f);
+    const point = f.dir.composition === 'split' ? 0.64 : f.dir.composition === 'journey' ? 0.32 + ease(f.progress) * 0.30 : 0.50;
+    const focal = { x: stage.x + stage.w * point, y: stage.y + stage.h * 0.47 };
+    const radius = Math.min(stage.w * 0.38, stage.h * 0.47);
+    const light = ctx.createRadialGradient(focal.x, focal.y, 1, focal.x, focal.y, radius + 20);
+    light.addColorStop(0, '#f1bb6e55'); light.addColorStop(1, '#f1bb6e00');
+    ctx.fillStyle = light; ctx.fillRect(stage.x, stage.y, stage.w, stage.h);
+    filmObject(f, list[0], focal.x, focal.y, radius * 1.7, 0);
+    list.slice(1).forEach((object, index) => {
+      const x = stage.x + (index + 0.5) / Math.max(2, list.length - 1) * stage.w;
+      const y = stage.y + stage.h * 0.78;
+      filmObject(f, object, x, y, radius * 0.58, index + 1);
+      if (object.alpha > 0.55) text(ctx, object.label, x, y + radius * 0.24, stage.w / Math.max(2, list.length) - 8, 30, theme.ink, 'serif', 17, 2, 'center');
+    });
+  });
+  box(ctx, fit(area, 0, 0, 1, 0.02), '#0a101d');
+  box(ctx, fit(area, 0, 0.77, 1, 0.014), theme.accent);
+  const lower = fit(area, 0.035, 0.81, 0.92, 0.17);
+  panelTitle(f, lower, 'serif', 'left', 56);
+}
+
+function educational(f: Frame) {
+  const { ctx, theme, dir } = f;
+  const { title, content } = zones(f);
+  box(ctx, { ...title, w: title.w * 0.99 }, '#fcffff', 10);
+  panelTitle(f, { ...title, x: title.x + 10, w: title.w - 20 }, 'sans-serif', 'left', 63);
+  const stage = fit(content, 0.035, 0.05, 0.93, 0.87);
+  const list = objects(f);
+  if (chart(f, stage)) return;
+  const points = slots(f, fit(stage, 0.12, 0.12, 0.76, 0.68), list.length);
+  const size = Math.min(94, stage.h * (f.tall ? 0.22 : 0.37), stage.w * 0.25);
+  for (let n = 1; n < points.length; n++) {
+    const from = points[dir.composition === 'network' ? 0 : n - 1], to = points[n], t = list[n].alpha;
+    if (t === 0) continue;
+    line(ctx, from.x, from.y, from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, n % 2 ? theme.alt : theme.accent, 8);
+    const moving = (f.time * 0.7) % 1;
+    disk(ctx, from.x + (to.x - from.x) * t * moving, from.y + (to.y - from.y) * t * moving, 5, theme.ink);
+  }
+  list.forEach((node, n) => {
+    if (!node.alpha) return;
+    const { x, y } = points[n];
+    disk(ctx, x, y, size * 0.57, theme.surface);
+    filmObject(f, node, x, y, size, n);
+    text(ctx, node.label, x, y + size * 0.57, Math.min(138, stage.w * 0.34), 34, theme.ink, 'sans-serif', 20, 2, 'center');
+  });
+  text(ctx, dir.subject, stage.x, stage.y + stage.h, stage.w, 28, theme.accent, 'monospace', 15, 1);
+}
+
+const renderers = { motion, documentary, infographic, illustrated, whiteboard, '3d': spatial, editorial, reference,
+  stickman: (frame: Frame) => characterStage(frame, 'stickman'), character: (frame: Frame) => characterStage(frame, 'character'),
+  'whiteboard-story': whiteboardStory, cinematic, educational };
+
 
 function transition(f: Frame, incoming: Scene['transition']) {
   const t = f.progress * f.scene.duration, rest = f.scene.duration - t;
@@ -498,20 +686,26 @@ export function drawVideoFrame(ctx: Canvas, scene: Scene, request: ResolvedVideo
   const speechSubs = request.narrationEnabled !== false && request.subtitles;
   const pad = 30;
   const area = { x: pad, y: pad, w: w - pad * 2, h: h - (speechSubs ? 118 : 76) };
-  const frame: Frame = { ctx, request, scene, dir: sceneDirection(scene, seed >>> 0), theme: themes[request.style], area,
+  const direction = sceneDirection(scene, seed >>> 0);
+  const style = request.creative ? direction.renderStyle ?? request.style : request.style;
+  const frame: Frame = { ctx, request: { ...request, style }, scene, dir: direction, theme: { ...themes[style], ...(request.accentColor ? { accent: request.accentColor } : {}) }, area,
     progress: clamp(time / scene.duration), seed, time, image, cues, w, h, tall: w < h, shot };
   ctx.resetTransform(); ctx.scale(unit, unit); ctx.globalAlpha = 1;
   background(frame);
-  if (image && !['documentary', 'illustrated', 'editorial', 'reference'].includes(request.style)) {
+  if (image && !['documentary', 'illustrated', 'editorial', 'reference', 'cinematic'].includes(style)) {
     ctx.save(); ctx.globalAlpha = 0.21; cover(ctx, image, area, 1.05 + frame.progress * 0.12); ctx.restore();
   }
-  renderers[request.style](frame);
+  renderers[style](frame);
   transition(frame, incoming);
   const active = speechSubs && cues.find(cue => time >= cue.start && time < cue.end);
   if (active) {
     const caption = { x: w * 0.12, y: h - 78, w: w * 0.76, h: 46 };
-    box(ctx, caption, '#13151de8', 8);
-    text(ctx, active.text, w / 2, caption.y, caption.w - 22, caption.h, '#ffffff', 'sans-serif', 19, 2, 'center');
+    const subtitleStyle = request.subtitleStyle ?? 'boxed';
+    if (subtitleStyle !== 'minimal') box(ctx, caption, subtitleStyle === 'high-contrast' ? '#000000' : '#13151de8', 8);
+    if (subtitleStyle === 'minimal') { ctx.save(); ctx.shadowColor = '#000000'; ctx.shadowBlur = 6; }
+    text(ctx, active.text, w / 2, caption.y, caption.w - 22, caption.h,
+      subtitleStyle === 'high-contrast' ? '#fff5b8' : '#ffffff', 'sans-serif', subtitleStyle === 'high-contrast' ? 21 : 19, 2, 'center');
+    if (subtitleStyle === 'minimal') ctx.restore();
   }
   if (request.references && scene.references.length) {
     text(ctx, 'Sources ' + scene.references.map(ref => '[' + ref + ']').join(' '), pad, h - 26, w - 2 * pad, 18, frame.theme.ink, 'monospace', 13, 1);

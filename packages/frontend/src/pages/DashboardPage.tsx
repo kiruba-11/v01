@@ -11,6 +11,7 @@ import { clampPanelWidth, usePanelLayout, useSavedPanelWidth } from '../hooks/us
 import NotebookSearchDialog from '../components/NotebookSearchDialog';
 import type { WorkspaceEntry } from '../lib/workspaceEntry';
 import '../styles/dashboard.css';
+import '../styles/dashboard-notebook-card.css';
 import { ToastProvider, useToast } from '../components/ToastContext';
 
 const NAVIGATION = [
@@ -58,7 +59,7 @@ function errorText(cause: unknown, fallback: string) {
 export default function DashboardPage() {
   const { token, user } = useAuthStore();
   return token
-    ? <ToastProvider><Dashboard key={user?.id ?? user?.email} accountId={user?.id ?? user?.email ?? 'local'} name={user?.name} email={user?.email} /></ToastProvider>
+    ? <ToastProvider><Dashboard key={user?.id ?? user?.email} accountId={user?.id ?? user?.email ?? 'local'} name={user?.name ?? undefined} email={user?.email} /></ToastProvider>
     : <Navigate to="/login" replace />;
 }
 

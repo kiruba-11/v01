@@ -21,7 +21,17 @@ export async function exportSlides(slides: Slide[], request: SlideRequest, sourc
   deck.subject = 'SourcePilot Studio presentation';
   const width = request.aspect === '16:9' ? 13.333 : 10;
   const height = 7.5;
-  const [ink, accent, background] = styles[request.style];
+  const [defaultInk, defaultAccent, defaultBackground] = styles[request.style];
+  const accent = request.accentColor?.slice(1) ?? defaultAccent;
+  const background = request.slideBackground?.slice(1) ?? defaultBackground;
+  const brightness = [0.299, 0.587, 0.114].reduce((sum, weight, index) =>
+    sum + weight * Number.parseInt(background.slice(index * 2, index * 2 + 2), 16), 0);
+  const ink = request.slideBackground ? (brightness < 145 ? 'FFFFFF' : '182236') : defaultInk;
+  const fonts = {
+    sans: { deck: 'Arial', pdf: 'Helvetica' }, serif: { deck: 'Times New Roman', pdf: 'Times-Roman' },
+    mono: { deck: 'Courier New', pdf: 'Courier' },
+  };
+  const font = request.slideFont ? fonts[request.slideFont] : undefined;
   const pdf = new PDFDocument({ autoFirstPage: false, margin: 0, compress: true });
   const out = createWriteStream(path.join(dir, 'deck.pdf'));
   const completed = finished(out);
@@ -37,18 +47,20 @@ export async function exportSlides(slides: Slide[], request: SlideRequest, sourc
       const diagram = !data && slide.diagram.length > 1;
       const hasVisual = data || diagram;
       const textWidth = hasVisual ? width * 0.46 : width - 1.4;
-      const xVisual = width * 0.55;
-      const visualWidth = width - xVisual - 0.6;
+      const leftVisual = hasVisual && request.slideLayout === 'visual-left';
+      const visualWidth = width * 0.45 - 0.6;
+      const xVisual = leftVisual ? 0.65 : width * 0.55;
+      const xBody = leftVisual ? width * 0.5 : 0.65;
       const bodyFont = request.density === 'detailed' ? 15 : request.density === 'concise' ? 22 : 18;
       const references = slide.references.map(ref => sources[ref - 1] ? `[${ref}] ${sources[ref - 1].name}` : '').filter(Boolean);
       for (const point of slide.chart) if (sources[point.source - 1]) references.push(`[${point.source}] ${sources[point.source - 1].name}`);
       const footnote = [...new Set(references)].join('  ·  ');
       page.addShape(deck.ShapeType.rect, { x: 0, y: 0, w: width, h: 0.13, line: { color: accent }, fill: { color: accent } });
       page.addText(slide.title, { x: 0.62, y: 0.52, w: width - 1.24, h: 1.05, color: ink,
-        fontFace: 'Inter', fontSize: 29, bold: true, valign: 'middle', fit: 'shrink' });
+        fontFace: font?.deck ?? 'Inter', fontSize: 29, bold: true, valign: 'middle', fit: 'shrink' });
       page.addText(slide.bullets.map(bullet => ({ text: bullet, options: { bullet: true, breakLine: true } })),
-        { x: 0.65, y: 1.86, w: textWidth, h: 4.62, margin: 5, color: ink,
-          fontFace: 'Inter', fontSize: bodyFont, breakLine: false, valign: 'top', fit: 'shrink' });
+        { x: xBody, y: 1.86, w: textWidth, h: 4.62, margin: 5, color: ink,
+          fontFace: font?.deck ?? 'Inter', fontSize: bodyFont, breakLine: false, valign: 'top', fit: 'shrink' });
       if (data) {
         page.addChart(deck.ChartType.bar, [{ name: 'Source data', labels: slide.chart.map(point => point.label), values: slide.chart.map(point => point.value) }],
           { x: xVisual, y: 2, w: visualWidth, h: 3.9, showLegend: false, showValue: true, chartColors: [accent] });
@@ -68,11 +80,11 @@ export async function exportSlides(slides: Slide[], request: SlideRequest, sourc
       page.addText(String(index + 1), { x: width - 0.85, y: 6.82, w: 0.4, h: 0.3, fontSize: 10, color: accent, align: 'right' });
 
       pdf.addPage({ size: [width * 72, height * 72], margin: 0 });
-      if (process.env.STUDIO_PDF_FONT) pdf.font(process.env.STUDIO_PDF_FONT);
+      if (font || process.env.STUDIO_PDF_FONT) pdf.font(font?.pdf ?? process.env.STUDIO_PDF_FONT!);
       pdf.rect(0, 0, width * 72, height * 72).fill('#' + background);
       pdf.rect(0, 0, width * 72, 9).fill('#' + accent);
       pdf.fillColor('#' + ink).fontSize(28).text(slide.title, 47, 42, { width: (width - 1.3) * 72, height: 74, ellipsis: true });
-      pdf.fontSize(bodyFont).list(slide.bullets, 48, 135, { width: textWidth * 72 - 15, height: 330, lineGap: 5 });
+      pdf.fontSize(bodyFont).list(slide.bullets, xBody * 72, 135, { width: textWidth * 72 - 15, height: 330, lineGap: 5 });
       if (data) {
         const max = Math.max(1, ...slide.chart.map(point => Math.abs(point.value)));
         const y = 160, x = xVisual * 72, w = visualWidth * 72, step = 41;

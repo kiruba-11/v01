@@ -5,7 +5,6 @@ import api from '../lib/api';
 import { isAxiosError } from 'axios';
 import type { SourceTransfer } from './SourceUpload';
 import { useWebSocket } from '../hooks/useWebSocket';
-import { useAuthStore } from '../store/auth';
 
 export interface NotebookSource {
   id: string;
@@ -75,7 +74,6 @@ export function sourceStatusLabel(source: NotebookSource) {
 
 export function useNotebookSources(notebookId: string) {
   const queryClient = useQueryClient();
-  const token = useAuthStore(state => state.token);
   const key = ['sources', notebookId];
   const { isConnected } = useWebSocket(notebookId, message => {
     if (message.type !== 'source_update' || !message.payload?.sourceId) return;
@@ -94,7 +92,7 @@ export function useNotebookSources(notebookId: string) {
       }
       void queryClient.invalidateQueries({ queryKey: key });
     }
-  }, token ?? undefined);
+  });
 
   useEffect(() => {
     if (isConnected) void queryClient.invalidateQueries({ queryKey: ['sources', notebookId] });

@@ -2,7 +2,7 @@ export async function* readEventStream(response: Response): AsyncGenerator<unkno
   const reader = response.body?.getReader();
   if (!reader || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
     await reader?.cancel();
-    throw new Error('The server did not return a chat stream.');
+    throw new Error('The server did not return an event stream.');
   }
 
   const decoder = new TextDecoder();

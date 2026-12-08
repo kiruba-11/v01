@@ -7,6 +7,7 @@ import { speechCapabilities, type SpeechProvider } from './speechProviders.js';
 import { concatMedia, mediaDigest, mixNarration, renderSceneSpeech } from './studioAudio.js';
 import { planNarration, planSlides, studioEvidence } from './studioPlanning.js';
 import { planVideoStoryboard, selectVideoStyle } from './studioStoryboard.js';
+import { estimateNarrationSeconds, prepareVideoNarration, savedLesson, videoNarrationDigest } from './studioVideoNarration.js';
 import { probeMedia, renderingTools, studioRoot } from './studioProcess.js';
 import { exportSlides } from './studioSlides.js';
 import { renderVideo } from './studioVideo.js';
@@ -106,9 +107,14 @@ export async function processStudioJob(job: Job): Promise<boolean> {
     await updateJobProgress(job.id, percent, stage).catch(() => {});
   }
 
-  async function saveDraft(parts: { slides?: Slide[]; scenes?: Scene[]; sources: StudioMedia['content']['sources']; styleChoice?: StudioMedia['content']['styleChoice'] }) {
+  async function saveDraft(parts: { slides?: Slide[]; scenes?: Scene[]; sources: StudioMedia['content']['sources']; styleChoice?: StudioMedia['content']['styleChoice']; narrationDigest?: string }) {
     await pool.query(`UPDATE artifacts SET content = content || $3::jsonb, updated_at = NOW()
       WHERE id = $1 AND content->>'run' = $2 AND status = 'processing' AND deleted_at IS NULL`, [id, run, JSON.stringify(parts)]);
+  }
+
+  async function readEvidence(): Promise<Evidence[]> {
+    const client = await pool.connect();
+    try { return await studioEvidence(client, notebookId, request); } finally { client.release(); }
   }
 
   async function finish(status: 'draft' | 'completed', result: Record<string, unknown>) {
@@ -120,13 +126,12 @@ export async function processStudioJob(job: Job): Promise<boolean> {
   }
 
   try {
-    let { slides, scenes, sources, styleChoice } = row.content;
+    let { slides, scenes, sources, styleChoice, narrationDigest } = row.content;
     if (row.content.task !== 'render') {
       await progress(6, 'Preparing script from notebook sources');
-      const client = await pool.connect();
-      let evidence: Evidence[];
-      try { evidence = await studioEvidence(client, notebookId, request); } finally { client.release(); }
+      const evidence = await readEvidence();
       const index = row.content.index ?? undefined;
+      const previouslyVerified = request.type === 'video-overview' && scenes && narrationDigest === videoNarrationDigest(scenes, request);
       const refs = mergeSources(index === undefined ? [] : sources, evidence);
       sources = refs.sources;
       if (request.type === 'video-overview' && request.style === 'auto' && index === undefined) {
@@ -144,14 +149,35 @@ export async function processStudioJob(job: Job): Promise<boolean> {
           ? await planVideoStoryboard(resolveVideoRequest(request, styleChoice?.style), evidence, signal, progress, index, scenes, run)
           : await planNarration(request, evidence, signal, progress, index, scenes);
         const generated = planned.map(scene => ({ ...scene, references: refs.map(scene.references) }));
-        scenes = index === undefined ? generated : scenes?.map((scene, n) => n === index ? { ...generated[0], asset: scene.asset } : scene);
+        scenes = index === undefined ? generated : scenes?.map((scene, n) => n === index
+          ? { ...generated[0], references: [...new Set([...scene.references, ...generated[0].references])].slice(0, 8), asset: scene.asset } : scene);
+        if (request.type === 'video-overview' && request.narrationEnabled !== false && scenes && (index === undefined || previouslyVerified)) {
+          narrationDigest = videoNarrationDigest(scenes, request);
+        }
       }
-      await saveDraft({ slides, scenes, sources, styleChoice });
+      await saveDraft({ slides, scenes, sources, styleChoice, narrationDigest });
       if (request.type === 'audio-overview' && request.autoTitle && scenes?.[0]) {
         await pool.query(`UPDATE artifacts SET title=$3 WHERE id=$1 AND content->>'run'=$2 AND status='processing'`,
           [id, run, scenes[0].title]);
       }
       if (request.type === 'video-overview' && (request.reviewStoryboard !== false || row.content.task === 'scene')) return await finish('draft', {});
+    }
+    if (request.type === 'video-overview' && request.narrationEnabled !== false && scenes &&
+        narrationDigest !== videoNarrationDigest(scenes, request)) {
+      await progress(20, 'Checking the voiceover before recording');
+      const evidence = await readEvidence();
+      const links = mergeSources(sources, evidence);
+      const lessons = scenes.map((scene, index) => savedLesson(scene, request, index));
+      const checked = await prepareVideoNarration(lessons, evidence, request, signal,
+        scenes.map((scene, index) => ({ number: index + 1, turns: scene.turns, references: [] })));
+      scenes = scenes.map((scene, index) => ({
+        ...scene,
+        turns: checked[index].turns,
+        references: [...new Set([...scene.references, ...links.map(checked[index].references)])].slice(0, 8),
+        lesson: { ...lessons[index].lesson, estimatedNarrationSeconds: estimateNarrationSeconds(checked[index].turns, request.speed) },
+      }));
+      narrationDigest = videoNarrationDigest(scenes, request);
+      await saveDraft({ scenes, sources: links.sources, narrationDigest });
     }
     await fs.mkdir(cache, { recursive: true });
     temporary = await fs.mkdtemp(path.join(root, '.work-'));
@@ -241,7 +267,9 @@ export async function processStudioJob(job: Job): Promise<boolean> {
 
 export function newMediaContent(request: MediaRequest): StudioMedia['content'] {
   const planned = request.type === 'video-overview' && request.seed === undefined ? { ...request, seed: newVideoSeed() } : request;
-  const identity = request.type === 'video-overview' ? { ...request, seed: undefined } : request;
+  const identity = request.type === 'video-overview'
+    ? { ...request, seed: undefined, audience: request.audience === 'general' ? undefined : request.audience }
+    : request;
   return { request: planned, digest: mediaDigest(identity), run: randomUUID(), task: 'generate', stage: 'Queued', progress: 0 };
 }
 

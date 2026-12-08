@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import { BookOpen } from 'lucide-react';
 import ThemeButton from '../components/ThemeButton';
-import { useAuthStore } from '../store/auth';
+import { useAuthStore, withSessionLock } from '../store/auth';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -12,6 +12,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const { state } = useLocation();
+  const expired = useAuthStore(state => state.expired);
   const login = useAuthStore((state) => state.login);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -20,8 +21,10 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const response = await api.post('/auth/login', { email, password });
-      login(response.data.user, response.data.token);
+      await withSessionLock(async () => {
+        const response = await api.post('/auth/login', { email, password });
+        login(response.data.user, response.data.token);
+      });
       const notebookId: unknown = state?.notebookId;
       const destination = typeof notebookId === 'string' && /^[0-9a-f-]{36}$/i.test(notebookId)
         ? `/notebooks/${notebookId}`
@@ -40,6 +43,7 @@ export default function LoginPage() {
       <div className="auth-card">
         <div className="auth-brand"><span className="dashboard-book"><BookOpen size={19} /></span> SourcePilot</div>
         <h1>Login</h1>
+        {expired && <div className="error" role="alert">Your session has expired. Please sign in again.</div>}
         {error && <div className="error" role="alert">{error}</div>}
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '16px' }}>

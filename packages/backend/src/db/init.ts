@@ -100,6 +100,7 @@ async function runMigrations() {
       { name: 'source_display_name', fn: async (client: any) => {
         await client.query('ALTER TABLE sources ADD COLUMN IF NOT EXISTS display_name VARCHAR(255)');
       } },
+      { name: '031_auth_sessions', fn: addAuthSessions },
       { name: 'shared_link_role', fn: async (client: any) => {
         await client.query("ALTER TABLE shared_links ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'viewer'");
       } },
@@ -711,4 +712,23 @@ async function addSourceAdditionalColumns(client: any) {
   await client.query('ALTER TABLE source_chunks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP');
   await client.query('CREATE INDEX IF NOT EXISTS idx_sources_notebook_status ON sources(notebook_id, extraction_status)');
   await client.query('CREATE INDEX IF NOT EXISTS idx_sources_hash ON sources(file_hash)');
+}
+
+
+async function addAuthSessions(client: import('pg').PoolClient) {
+  await client.query(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      id UUID PRIMARY KEY,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL,
+      expires_at TIMESTAMPTZ NOT NULL,
+      revoked_at TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS auth_used_refresh_tokens (
+      session_id UUID NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL,
+      PRIMARY KEY (session_id, token_hash)
+    );
+    CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions(expires_at);
+  `);
 }

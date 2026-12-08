@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ffmpegPath } from './studioProcess.js';
 import { concatMedia, ffmpeg, mediaDigest, mixNarration, renderSceneSpeech, type Cue, type SpeechConfig } from './studioAudio.js';
 import { drawVideoFrame } from './studioVideoStyles.js';
+import { localNarrationIssues, savedLesson } from './studioVideoNarration.js';
 import type { Scene, ResolvedVideoRequest } from './studioMediaTypes.js';
 
 const FPS = 24;
@@ -74,6 +75,10 @@ async function encodeScene(file: string, scene: Scene, request: ResolvedVideoReq
 
 export async function renderVideo(scenes: Scene[], request: ResolvedVideoRequest, speech: SpeechConfig | null, dir: string,
   cache: string, assetDir: string, signal: AbortSignal, progress: (percent: number, label: string) => Promise<void>) {
+  if (speech && localNarrationIssues(scenes.map((scene, index) => savedLesson(scene, request, index)),
+    scenes.map((scene, index) => ({ number: index + 1, turns: scene.turns, references: [] })), request).length) {
+    throw new Error('The voiceover requires a source-grounded script check before recording.');
+  }
   const clips: string[] = [], tracks: string[] = [], starts: number[] = [];
   let duration = 0;
   for (const [index, scene] of scenes.entries()) {
@@ -89,8 +94,8 @@ export async function renderVideo(scenes: Scene[], request: ResolvedVideoRequest
     starts.push(duration);
     duration += scene.duration;
     const incoming = scenes[index - 1]?.transition ?? 'match';
-    const key = mediaDigest(['video-v4', scene, request.style, request.seed, request.complexity, request.aspect, request.resolution,
-      request.animatedText, request.references, request.narrationEnabled, request.intensity, request.subtitles, cues, index, incoming]);
+    const key = mediaDigest(['video-v6', scene, request.style, request.characterStyle, request.seed, request.complexity, request.aspect, request.resolution,
+      request.animatedText, request.references, request.narrationEnabled, request.intensity, request.subtitles, request.subtitleStyle, request.accentColor, cues, index, incoming]);
     const clip = `scene-${index}.mp4`, rendered = path.join(dir, clip), cached = path.join(cache, key + '.mp4');
     try {
       await fs.copyFile(cached, rendered);

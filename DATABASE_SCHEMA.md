@@ -198,8 +198,8 @@ CREATE TABLE artifacts (
 );
 ```
 
-**Purpose**: Store generated content from Studio (audio, video, mind map, reports, flashcards, quiz, infographic, slide deck)
-**Artifact Types**: report, flashcard, quiz, mind_map, infographic, presentation, audio, video, data_table
+**Purpose**: Store generated content from Studio (audio, video, mind map, reports, flashcards, quiz, slide deck)
+**Artifact Types**: report, flashcard, quiz, mind_map, presentation, audio, video, data_table
 **Indexes**: notebook_id, artifact_type
 
 ### research_jobs

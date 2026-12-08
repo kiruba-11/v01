@@ -8,7 +8,7 @@ SourcePilot is a professional, AI-powered research, knowledge intelligence, and 
 - **Source-Grounded AI Chat**: Ask questions with answers grounded in your uploaded sources.
 - **Citation Verification**: Every answer includes verifiable citations with passage-level evidence.
 - **Research Workflows**: Fast web research and deep cross-source analysis.
-- **Studio Learning Artifacts**: Generate flashcards, quizzes, reports, mind maps, infographics, and presentations.
+- **Studio Learning Artifacts**: Generate flashcards, quizzes, reports, mind maps, and presentations.
 - **Secure Collaboration**: Share notebooks with fine-grained permissions.
 - **Enterprise Admin**: Organization management, quotas, feature flags, and audit logs.
 
@@ -94,10 +94,22 @@ Studio uses the configured chat provider to plan content from ready notebook sou
 
 - Slide Deck exports editable PPTX and PDF. It supports 1–30 slides, and introduction and conclusion slides count toward the selected total. Set `STUDIO_PDF_FONT` to a TrueType font with the target script for PDF exports beyond the default Latin font.
 - Media rendering requires FFmpeg with MP3 encoding and ffprobe. Video also needs `libx264` and AAC. The backend uses the bundled FFmpeg executable where available. Set `STUDIO_FFMPEG` and `STUDIO_FFPROBE` for custom installations.
-- Video Overview plans its scenes and timing from notebook evidence. Choose from eight render styles, three aspect ratios, and 720p or 1080p. Keep storyboard review on to preview actual rendered frames, edit or reorder scenes, and then select **Approve and render MP4**. Turn review off to plan and render in one job.
+- Video Overview plans its scenes and timing from notebook evidence. The Studio gallery offers previews rendered by all 13 visual styles. Play a sample or pick a style manually. **Auto Select (Arivu)** chooses a style from the sources and displays its reason on the storyboard. Set an exact scene count for shoots with fixed pacing or leave the count on automatic.
+- Stickman Animation and 2D Character Storytelling use articulated rigs with a stable cast, scene-level blocking, timed actions and expressions. The storyboard lists character actions and their narration cues. Character style is configurable for both renderers.
+- Choose one of three aspect ratios and 720p or 1080p. Keep storyboard review on to preview actual rendered frames, edit or reorder scenes, and then select **Approve and render MP4**. Turn review off to plan and render in one job.
 - Every video stores its generation seed. **Generate new variation** starts a fresh storyboard with a new seed. Reusing the displayed seed with the same notebook and configuration reopens the matching storyboard. Re-rendering the saved storyboard preserves its visual direction.
 - Studio draws assets locally from storyboard instructions, including concept-specific illustrations, timelines, schematic maps, and charts grounded in the supplied evidence. Upload a PNG, JPEG, or WebP to use an image in a scene. Speech cues drive object reveals and optional captions. Narration can be disabled. The worker reuses cached scene clips and speech when the inputs match.
+- Video voiceover has a separate writing and review stage. It uses the notebook evidence, lesson objectives, audience level, and scene timing. The visual director receives the approved speech as timing context. Studio checks edited or older scripts before recording and rewrites sections that fail the content checks. Re-render an older export to apply these checks to its voiceover.
 - A rendering job reports completion after verifying the exported files. Cancelling or retrying a job preserves any previous completed export. Media files are private to the notebook owner and use short-lived playback links.
+
+The preview clips ship with the frontend. Rebuild them from the current renderer with `node --import tsx packages/backend/scripts/generate-studio-previews.ts` from the repository root.
+
+### Video style references
+
+- Reviewed the alternating layout and emphasized type in [AI codes a brand-new video](https://www.youtube.com/watch?v=K9wpUT1kYXY).
+- Reviewed the progression from handwritten shapes to animated geometry in [Claude Opus 5.5 Turns Sketches Into Animations](https://www.youtube.com/watch?v=CTCQa1hUqCU).
+- Reviewed the character scale, setting changes, and composited depth in [How to Make Viral 3D Stickman Videos](https://www.youtube.com/watch?v=00mLuVZ5w4s).
+- Reviewed the high-contrast character examples and the visual workflow breakdown in [How to Create Stickman Animation with AI](https://www.youtube.com/watch?v=QQVmuuSqv18).
 
 ### Local speech with Piper
 

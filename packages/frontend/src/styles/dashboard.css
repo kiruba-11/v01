@@ -162,11 +162,6 @@
 }
 .dashboard-feature-card:hover :is(.dashboard-feature-icon, .dashboard-feature-arrow) { color: var(--accent-color); }
 
-.dashboard-shell .dashboard-card {
-  border-color: var(--dashboard-border);
-  background: linear-gradient(155deg, var(--dashboard-reflection), transparent 62%), var(--dashboard-card);
-}
-.dashboard-shell .dashboard-card:hover { border-color: var(--dashboard-outline); }
 .dashboard-recent-empty { color: var(--dashboard-text-muted, var(--text-muted)); margin: 0; }
 
 .dashboard-shell .dashboard-search-trigger {

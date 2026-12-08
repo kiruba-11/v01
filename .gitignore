@@ -30,5 +30,6 @@ tmp/
 temp/
 uploads/
 generated/studio/
+/packages/backend/generated/studio/
 *.sqlite
 *.db

@@ -1,8 +1,11 @@
 import { z } from 'zod';
+import { studioCreativeSchema } from './studioCreativeBrief.js';
 import { speechProviderIds } from './speechProviders.js';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
-const common = { language: text(50).default('English'), topic: z.string().trim().max(500).default(''), sourceIds: z.array(z.string().uuid()).max(100).default([]) };
+const optionalText = (max: number) => z.string().trim().max(max).nullish().transform(value => value || undefined);
+const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
+const common = { creative: studioCreativeSchema.optional(), language: text(50).default('English'), topic: z.string().trim().max(500).default(''), sourceIds: z.array(z.string().uuid()).max(100).default([]) };
 const narration = {
   speakers: z.number().int().min(1).max(3).default(1),
   voices: z.array(text(50)).max(3).default([]),
@@ -24,13 +27,14 @@ export const characterDirection = z.object({
   position: z.enum(['left', 'center', 'right']),
   beats: z.array(z.object({
     action: characterAction, expression: z.enum(['curious', 'focused', 'happy', 'surprised']),
-    reveal: z.number().min(0).max(0.92), mention: text(45).optional(), bubble: text(72).optional(),
+    reveal: z.number().min(0).max(0.92), mention: optionalText(45), bubble: optionalText(72),
   })).min(1).max(4),
 });
 export type CharacterDirection = z.infer<typeof characterDirection>;
 export function isCharacterVideo(style: VideoStyle | 'auto') { return style === 'stickman' || style === 'character'; }
 export const videoSeed = z.number().int().min(0).max(0xffffffff);
 export const visualSchema = z.object({
+  renderStyle: videoStyle.optional(),
   composition: z.enum(['hero', 'split', 'journey', 'network', 'stack', 'sequence']),
   environment: z.enum(['paper', 'grid', 'studio', 'landscape', 'archive', 'space']),
   camera: z.enum(['push', 'pull', 'pan', 'track', 'orbit', 'hold']),
@@ -39,9 +43,10 @@ export const visualSchema = z.object({
   subject: text(72),
   objects: z.array(z.object({
     label: text(40),
-    kind: z.enum(['server', 'container', 'network', 'person', 'document', 'landmark', 'map', 'tool', 'data', 'idea']),
+    kind: z.enum(['server', 'container', 'network', 'person', 'document', 'landmark', 'map', 'tool', 'data', 'idea',
+      'water', 'cloud', 'sun', 'vapor']),
     reveal: z.number().min(0).max(0.92),
-    mention: text(45).optional(),
+    mention: optionalText(45),
   })).min(1).max(5),
   characters: z.array(characterDirection).max(2).optional(),
 });
@@ -56,14 +61,18 @@ export const mediaRequest = z.discriminatedUnion('type', [
     density: z.enum(['concise', 'balanced', 'detailed']), style: z.enum(['professional', 'educational', 'technical', 'minimal', 'modern', 'academic']),
     notes: z.boolean().default(true), diagrams: z.boolean().default(true), charts: z.boolean().default(true),
     definitions: z.boolean().default(true), references: z.boolean().default(true), introOutro: z.boolean().default(true),
-    aspect: z.enum(['16:9', '4:3']).default('16:9') }),
+    aspect: z.enum(['16:9', '4:3']).default('16:9'), slideFont: z.enum(['sans', 'serif', 'mono']).optional(),
+    slideLayout: z.enum(['visual-right', 'visual-left']).optional(), accentColor: hex.optional(), slideBackground: hex.optional() }),
   z.object({ ...common, ...narration, type: z.literal('video-overview'), duration: z.number().int().min(15).max(600),
     style: videoStyleSelection, aspect: z.enum(['16:9', '9:16', '1:1']),
     sceneCount: z.number().int().min(1).max(40).optional(), characterStyle: characterStyle.default('classic'),
     seed: videoSeed.optional(), complexity: z.enum(['simple', 'balanced', 'detailed']).default('balanced'),
+    audience: z.enum(['beginner', 'general', 'advanced']).default('general'),
     narrationEnabled: z.boolean().default(true), reviewStoryboard: z.boolean().default(true),
     openingTitle: text(90).optional(), closingTitle: text(90).optional(),
     resolution: z.enum(['720p', '1080p']).default('720p'), subtitles: z.boolean().default(true),
+    accentColor: hex.optional(), subtitleStyle: z.enum(['boxed', 'minimal', 'high-contrast']).optional(),
+    transitionStyle: z.enum(['wipe', 'zoom', 'fade', 'slide', 'match']).optional(),
     effects: z.boolean().default(false), animatedText: z.boolean().default(true), intensity: z.enum(['low', 'medium', 'high']).default('medium') }),
 ]);
 export type MediaRequest = z.infer<typeof mediaRequest>;
@@ -79,6 +88,12 @@ export function resolveVideoRequest(request: VideoRequest, resolvedStyle?: Video
 }
 
 const references = z.array(z.number().int().positive()).max(8).default([]);
+export const spokenTurns = z.array(z.object({ speaker: z.number().int().min(0).max(2), text: text(3800) })).min(1).max(12);
+export const videoLessonSchema = z.object({
+  topic: text(90), objective: text(240), keywords: z.array(text(45)).max(8).default([]),
+  estimatedNarrationSeconds: z.number().nonnegative().optional(),
+});
+export type VideoLesson = z.infer<typeof videoLessonSchema>;
 export const slideSchema = z.object({
   title: text(100), bullets: z.array(text(250)).min(1).max(7), notes: z.string().max(2500).default(''),
   references, diagram: z.array(text(36)).max(5).default([]),
@@ -90,15 +105,16 @@ export const sceneSchema = z.object({
   values: z.array(z.number().finite()).max(5).default([]),
   transition: z.enum(['wipe', 'zoom', 'fade', 'slide', 'match']).default('wipe'),
   duration: z.number().int().min(3).max(180),
-  turns: z.array(z.object({ speaker: z.number().int().min(0).max(2), text: text(3800) })).min(1).max(12),
+  turns: spokenTurns,
   references,
   asset: z.string().uuid().optional(),
   direction: visualSchema.optional(),
+  lesson: videoLessonSchema.optional(),
 });
 export type VideoDirection = z.infer<typeof visualSchema>;
 export type Slide = z.infer<typeof slideSchema>;
 export type Scene = z.infer<typeof sceneSchema>;
-export type Evidence = { sourceId: string; name: string; text: string };
+export type Evidence = { sourceId: string; chunkId?: string; name: string; text: string };
 export type StudioStatus = 'pending' | 'processing' | 'draft' | 'completed' | 'failed' | 'cancelled';
 
 export type StudioMedia = {
@@ -120,6 +136,7 @@ export type StudioMedia = {
     error?: string;
     slides?: Slide[];
     scenes?: Scene[];
+    narrationDigest?: string;
     styleChoice?: { style: VideoStyle; reason: string } | null;
     sources?: { id: string; name: string }[];
     output?: { run: string; formats: string[]; duration?: number };

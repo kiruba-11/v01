@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { refreshAccessToken, useAuthStore } from '../store/auth';
 
 interface UseWebSocketReturn {
   isConnected: boolean;
@@ -12,9 +13,9 @@ interface UseWebSocketReturn {
  */
 export function useWebSocket(
   notebookId: string,
-  onMessage: (message: any) => void,
-  token?: string
+  onMessage: (message: any) => void
 ): UseWebSocketReturn {
+  const token = useAuthStore(state => state.token);
   const onMessageRef = useRef(onMessage);
   useEffect(() => { onMessageRef.current = onMessage; }, [onMessage]);
 
@@ -28,12 +29,8 @@ export function useWebSocket(
   const connect = useCallback(() => {
     if (!notebookId) return;
 
-    // Get token from localStorage if not provided
-    const authToken = token || localStorage.getItem('token');
-    if (!authToken) {
-      console.warn('No auth token available for WebSocket connection');
-      return;
-    }
+    const { token: authToken, revision } = useAuthStore.getState();
+    if (!authToken || authToken !== token) return;
 
     const wsUrl = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws/jobs?token=${encodeURIComponent(authToken)}&notebookId=${encodeURIComponent(notebookId)}`;
 
@@ -60,6 +57,11 @@ export function useWebSocket(
         console.log('WebSocket disconnected:', event.code, event.reason);
         setIsConnected(false);
         wsRef.current = null;
+
+        if (event.code === 4002) {
+          void refreshAccessToken(authToken, revision);
+          return;
+        }
 
         // Attempt reconnection with exponential backoff
         if (event.code !== 4001 && reconnectAttempts.current < maxReconnectAttempts) {

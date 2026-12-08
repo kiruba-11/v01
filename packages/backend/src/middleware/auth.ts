@@ -5,76 +5,47 @@ import { createLogger } from '../utils/logger.js';
 
 const logger = createLogger('auth-middleware');
 
-interface AuthError {
-  code: 'AUTH_FAILURE' | 'NOT_FOUND';
-  message: string;
-  details?: any;
+type AuthRequest = Request & { userId?: string | null; requestId?: string };
+
+function bearer(req: Request): string | undefined {
+  return /^Bearer ([^\s]+)$/i.exec(req.get('authorization') ?? '')?.[1];
 }
 
-function sendAuthError(res: Response, error: AuthError, requestId?: string) {
-  res.status(error.code === 'AUTH_FAILURE' ? 401 : 404).json({
-    error: error.message,
-    code: error.code,
-    requestId,
-    details: error.details,
+export function verifyAccessToken(token: string) {
+  const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
+  if (typeof decoded === 'string' || typeof decoded.userId !== 'string' || !decoded.userId || typeof decoded.exp !== 'number') {
+    throw new jwt.JsonWebTokenError('Invalid access token claims');
+  }
+  return decoded as typeof decoded & { userId: string; exp: number };
+}
+
+export function authenticateToken(req: AuthRequest, res: Response, next: NextFunction) {
+  const token = bearer(req);
+  let authError = 'missing_token';
+  let userId: string | undefined;
+  if (token) {
+    try {
+      userId = verifyAccessToken(token).userId;
+    } catch (error) {
+      authError = error instanceof jwt.TokenExpiredError ? 'expired_token' : 'invalid_token';
+      if (authError === 'invalid_token') logger.warn('Invalid access token', { requestId: req.requestId });
+    }
+    if (userId) { req.userId = userId; next(); return; }
+  }
+  res.status(401).set('WWW-Authenticate', 'Bearer').json({
+    error: authError === 'expired_token' ? 'Access token expired' : token ? 'Invalid token' : 'Access token required',
+    code: 'AUTH_FAILURE', requestId: req.requestId, details: { authError },
   });
 }
 
-export function authenticateToken(req: Request, res: Response, next: NextFunction) {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-
-  const requestId = (req as any).requestId;
-
-  if (!token) {
-    res.status(401).json({
-      error: 'Access token required',
-      code: 'AUTH_FAILURE',
-      requestId,
-      details: { authError: 'missing_token' },
-    });
-    return;
+export function optionalAuth(req: AuthRequest, _res: Response, next: NextFunction) {
+  const token = bearer(req);
+  req.userId = null;
+  if (token) {
+    try { req.userId = verifyAccessToken(token).userId; }
+    catch { logger.warn('Optional auth token invalid', { requestId: req.requestId }); }
   }
-
-  try {
-    const decoded = jwt.verify(token, getJwtSecret()) as any;
-    (req as any).userId = decoded.userId;
-    next();
-  } catch (error) {
-    logger.error('Token verification failed', { requestId, error });
-    res.status(403).json({
-      error: 'Invalid token',
-      code: 'AUTH_FAILURE',
-      requestId,
-      details: { authError: 'invalid_token' },
-    });
-  }
-}
-
-/**
- * Optional authorization middleware - passes if no token provided but requires token for authenticated routes
- * Use this for routes that can work with or without authentication
- */
-export function optionalAuth(req: Request, res: Response, next: NextFunction) {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-
-  if (!token) {
-    // Allow request without authentication
-    (req as any).userId = null;
-    next();
-    return;
-  }
-
-  try {
-    const decoded = jwt.verify(token, getJwtSecret()) as any;
-    (req as any).userId = decoded.userId;
-    next();
-  } catch (error) {
-    logger.warn('Optional auth token invalid', { requestId: (req as any).requestId });
-    (req as any).userId = null;
-    next();
-  }
+  next();
 }
 
 /**

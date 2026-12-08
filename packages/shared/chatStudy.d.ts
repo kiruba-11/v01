@@ -3,6 +3,8 @@ type Session = { title: string; task: string };
 export type StudyQuestion = {
   type: 'multiple-choice' | 'true-false' | 'short-answer';
   prompt: string;
+  scenario?: string;
+  choiceExplanations?: string[];
   choices?: string[];
   answer: string;
   alternatives?: string[];

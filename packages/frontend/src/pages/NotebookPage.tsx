@@ -118,6 +118,11 @@ function NotebookWorkspace({ id, entry: requestedEntry }: { id: string; entry?: 
     }
   }
 
+  function openSource(sourceId: string) {
+    expandPanel('sources');
+    setRequestedSource({ id: sourceId });
+  }
+
   function openNote(draft: NoteDraft) {
     setNoteDraft(draft);
     setOverlay(undefined);
@@ -202,13 +207,13 @@ function NotebookWorkspace({ id, entry: requestedEntry }: { id: string; entry?: 
       <main className="workspace-main" ref={element => element?.toggleAttribute('inert', Boolean(compact && overlay))}>
         <div className="workspace-chat" hidden={view !== 'chat'}><ChatPanel notebookId={id} sourceIds={usableSelection}
           sources={readySources.map(source => ({ id: source.id, name: sourceName(source) }))} onSelectionChange={setSelected}
-          searchLaunch={searchLaunch} onOpenSource={sourceId => { expandPanel('sources'); setRequestedSource({ id: sourceId }); }}
+          searchLaunch={searchLaunch} onOpenSource={openSource}
           studioDraft={studioDraft} onSaveNote={content => openNote({ title: 'Research response', content })} /></div>
         <div className="workspace-notes" hidden={view !== 'notes'}><NotesPanel notebookId={id} requestedNote={noteDraft} /></div>
       </main>
       <aside id="workspace-studio" className="workspace-panel workspace-studio" data-collapsed={!showStudio} aria-label="Studio" tabIndex={-1}>
         <StudioPanel notebookId={id} sourceIds={usableSelection} visible={showStudio} onClose={() => closePanel('studio')} onExpand={() => expandPanel('studio')}
-          onUseInChat={text => { setView('chat'); setOverlay(undefined); setStudioDraft({ text }); }} />
+          onOpenSource={openSource} onUseInChat={text => { setView('chat'); setOverlay(undefined); setStudioDraft({ text }); }} />
         {!compact && showStudio && <PanelResizeHandle label="Resize Studio" controls="workspace-studio"
           layout={panelLayout.element} property="--workspace-studio-width" direction={-1}
           size={studioWidth} min={MIN_PANEL_WIDTH} max={panelMax} onCommit={saveStudioWidth} collapse={{ threshold: 64, onCollapse: () => closePanel('studio') }} />}

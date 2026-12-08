@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import { BookOpen } from 'lucide-react';
 import ThemeButton from '../components/ThemeButton';
-import { useAuthStore } from '../store/auth';
+import { useAuthStore, withSessionLock } from '../store/auth';
 
 export default function RegisterPage() {
   const [email, setEmail] = useState('');
@@ -20,8 +20,10 @@ export default function RegisterPage() {
     setLoading(true);
 
     try {
-      const response = await api.post('/auth/register', { email, password, name });
-      login(response.data.user, response.data.token);
+      await withSessionLock(async () => {
+        const response = await api.post('/auth/register', { email, password, name });
+        login(response.data.user, response.data.token);
+      });
       navigate('/dashboard');
     } catch (err: any) {
       setError(err.response?.data?.error || 'Registration failed');

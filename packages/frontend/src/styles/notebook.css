@@ -236,14 +236,13 @@
 .notebook-shell .studio-tool strong { font-size: 12px; font-weight: 500; }
 .notebook-shell .studio-icon { width: 25px; height: 25px; border: 0; background: color-mix(in srgb, var(--tool-accent, var(--accent-color)) 13%, transparent); color: var(--tool-accent, var(--accent-color)); }
 .notebook-shell [data-tool="slide-deck"], .notebook-shell [data-tool="flashcards"] { --tool-accent: #9756c5; }
-.notebook-shell [data-tool="video-overview"], .notebook-shell [data-tool="infographic"] { --tool-accent: #ba5485; }
+.notebook-shell [data-tool="video-overview"] { --tool-accent: #ba5485; }
 .notebook-shell [data-tool="mind-map"], .notebook-shell [data-tool="data-table"] { --tool-accent: #168375; }
 .notebook-shell [data-tool="reports"] { --tool-accent: #4b843d; }
 .notebook-shell [data-tool="quiz"] { --tool-accent: #a86728; }
 :root[data-theme="dark"] .notebook-shell [data-tool="slide-deck"],
 :root[data-theme="dark"] .notebook-shell [data-tool="flashcards"] { --tool-accent: #c6a2ed; }
-:root[data-theme="dark"] .notebook-shell [data-tool="video-overview"],
-:root[data-theme="dark"] .notebook-shell [data-tool="infographic"] { --tool-accent: #e8a0c0; }
+:root[data-theme="dark"] .notebook-shell [data-tool="video-overview"] { --tool-accent: #e8a0c0; }
 :root[data-theme="dark"] .notebook-shell [data-tool="mind-map"],
 :root[data-theme="dark"] .notebook-shell [data-tool="data-table"] { --tool-accent: #84d9c7; }
 :root[data-theme="dark"] .notebook-shell [data-tool="reports"] { --tool-accent: #aed995; }

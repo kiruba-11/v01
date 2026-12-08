@@ -15,6 +15,9 @@ import { cancelStudioRun, enqueueStudioRun, loadStudioArtifact, newMediaContent,
 import { mediaRequest, resolveVideoRequest, sceneSchema, slideSchema, videoStyle, type MediaRequest, type StudioMedia } from '../services/studioMediaTypes.js';
 import { previewVideoScene } from '../services/studioVideo.js';
 import { isSpeechProvider, speechCapabilities, writeSpeech } from '../services/speechProviders.js';
+import { studioBriefSchema, hasStudioBrief } from '../services/studioCreativeBrief.js';
+import { directStudioCreation, resolveCreativeMedia, StudioClarification, StudioPreviewExpired } from '../services/studioCreativeDirector.js';
+import { studioEvidence } from '../services/studioPlanning.js';
 import { mediaDigest } from '../services/studioAudio.js';
 
 const router = Router({ mergeParams: true });
@@ -101,58 +104,103 @@ router.get('/', route(async (req, res) => {
   res.json(rows.map(publicArtifact));
 }));
 
-router.post('/', route(async (req, res) => {
-  const parsed = mediaRequest.safeParse(req.body);
-  if (!parsed.success || !uuid.safeParse(req.params.notebookId).success) {
-    res.status(400).json({ error: 'Check the duration, slide count, and the other Studio settings.' }); return;
-  }
-  const request = { ...parsed.data, sourceIds: [...new Set(parsed.data.sourceIds)].sort() };
-  if (request.type === 'video-overview' && request.sceneCount && request.sceneCount * 3 > request.duration) {
-    res.status(400).json({ error: 'Allow at least three seconds for each scene.' }); return;
-  }
-  if (request.type !== 'slide-deck' && !(request.type === 'video-overview' && !request.narrationEnabled) && !request.speechProvider) {
-    request.speechProvider = speechCapabilities()?.provider;
-  }
-  const unavailable = checkAvailability(request, 'generate');
-  if (unavailable) { res.status(503).json({ error: unavailable }); return; }
-  const userId = owner(req), { notebookId } = req.params;
-  const content = newMediaContent(request);
-  const client = await getPool().connect();
-  let artifact: StudioMedia;
-  try {
-    await client.query('BEGIN');
-    const notebook = await client.query('SELECT name FROM notebooks WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL', [notebookId, userId]);
-    if (!notebook.rowCount) { await client.query('ROLLBACK'); res.sendStatus(404); return; }
-    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['studio-media:' + notebookId + ':' + content.digest]);
-    const seed = request.type === 'video-overview' && request.seed !== undefined ? String(request.seed) : null;
-    const duplicate = await client.query<StudioMedia>(`SELECT ${studioColumns} FROM artifacts a
-      WHERE notebook_id = $1 AND deleted_at IS NULL AND content->>'digest' = $2
-      AND (($3::text IS NULL AND status IN ('pending','processing'))
-        OR (content->'request'->>'seed' = $3 AND status IN ('pending','processing','draft','completed')))
-      ORDER BY created_at DESC LIMIT 1`, [notebookId, content.digest, seed]);
-    if (duplicate.rowCount) {
-      await client.query('COMMIT'); res.status(202).json(publicArtifact(duplicate.rows[0])); return;
+const creativeInput = z.object({
+  brief: studioBriefSchema.optional(), planToken: z.string().max(20000).optional(), revision: z.string().max(1700).optional(),
+});
+
+function createOrPreview(preview: boolean) {
+  return route(async (req, res) => {
+    const parsed = mediaRequest.safeParse({ ...req.body, creative: undefined });
+    const extra = creativeInput.safeParse(req.body);
+    if (!parsed.success || !extra.success || !uuid.safeParse(req.params.notebookId).success) {
+      res.status(400).json({ error: 'Check the duration, slide count, and the other Studio settings.' }); return;
     }
-    const ready = await client.query(`SELECT 1 FROM source_chunks sc JOIN sources s ON s.id = sc.source_id
-      WHERE s.notebook_id = $1 AND s.extraction_status = 'completed' AND s.deleted_at IS NULL AND sc.deleted_at IS NULL
-      AND (cardinality($2::uuid[]) = 0 OR s.id = ANY($2::uuid[])) LIMIT 1`, [notebookId, request.sourceIds]);
-    if (!ready.rowCount) { await client.query('ROLLBACK'); res.status(422).json({ error: 'Add a ready notebook source first.' }); return; }
-    const result = await client.query<StudioMedia>(`INSERT INTO artifacts AS a (notebook_id, user_id, artifact_type, title, content, status, source_ids)
-      VALUES ($1,$2,$3,$4,$5,'pending',$6) RETURNING ${studioColumns}`, [
-      notebookId, userId, request.type, (request.topic || notebook.rows[0].name || toolNames[request.type]).slice(0, 255),
-      JSON.stringify(content), request.sourceIds,
-    ]);
-    artifact = result.rows[0];
-    await client.query('COMMIT');
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally { client.release(); }
-  try {
-    await enqueueStudioRun(artifact, notebookId, userId);
-    res.status(202).json(publicArtifact(artifact));
-  } catch (error) { res.status(503).json({ error: (error as Error).message }); }
-}));
+    let request: MediaRequest = { ...parsed.data, sourceIds: [...new Set(parsed.data.sourceIds)].sort() };
+    const userId = owner(req), { notebookId } = req.params;
+    if (preview || extra.data.planToken || hasStudioBrief(extra.data.brief)) {
+      const pool = getPool();
+      const notebook = await pool.query('SELECT 1 FROM notebooks WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL', [notebookId, userId]);
+      if (!notebook.rowCount) { res.sendStatus(404); return; }
+      const client = await pool.connect();
+      const controller = new AbortController();
+      res.once('close', () => controller.abort());
+      try {
+        const evidence = await studioEvidence(client, notebookId, request).catch(error => {
+          if (error instanceof Error && error.message === 'Add a ready source before generating media.') return [];
+          throw error;
+        }).finally(() => client.release());
+        if (!evidence.length) { res.status(422).json({ error: 'Add a ready notebook source first.' }); return; }
+        const result = await directStudioCreation({ userId, notebookId, tool: request.type, settings: request, evidence,
+          brief: extra.data.brief, preview, token: preview ? undefined : extra.data.planToken, revision: extra.data.revision, signal: controller.signal });
+        if (result) {
+          request = { ...resolveCreativeMedia(request, result.creative.plan.options), creative: result.creative,
+            topic: request.topic || result.creative.plan.topic };
+          if (preview) {
+            const { duration, speakers, narrationEnabled, speed, music } = request.type === 'slide-deck'
+              ? { duration: undefined, speakers: undefined, narrationEnabled: undefined, speed: undefined, music: undefined }
+              : { ...request, narrationEnabled: request.type === 'audio-overview' || request.narrationEnabled !== false };
+            res.json({ plan: result.creative.plan, token: result.token, settings: { style: request.style, duration, speakers, narrationEnabled, speed, music,
+              count: request.type === 'slide-deck' ? request.count : request.type === 'video-overview' ? request.sceneCount : undefined,
+              aspect: request.type === 'audio-overview' ? undefined : request.aspect } });
+            return;
+          }
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof StudioClarification) { res.status(preview ? 200 : 409).json(error.details); return; }
+        if (error instanceof StudioPreviewExpired) { res.status(409).json({ error: error.message }); return; }
+        res.status(502).json({ error: 'Studio could not plan this creation. Check your AI provider settings and try again.' }); return;
+      }
+    }
+    if (request.type === 'video-overview' && request.sceneCount && request.sceneCount * 3 > request.duration) {
+      res.status(400).json({ error: 'Allow at least three seconds for each scene.' }); return;
+    }
+    if (request.type !== 'slide-deck' && !(request.type === 'video-overview' && !request.narrationEnabled) && !request.speechProvider) {
+      request.speechProvider = speechCapabilities()?.provider;
+    }
+    const unavailable = checkAvailability(request, 'generate');
+    if (unavailable) { res.status(503).json({ error: unavailable }); return; }
+    const content = newMediaContent(request);
+    const client = await getPool().connect();
+    let artifact: StudioMedia;
+    try {
+      await client.query('BEGIN');
+      const notebook = await client.query('SELECT name FROM notebooks WHERE id = $1 AND owner_id = $2 AND deleted_at IS NULL', [notebookId, userId]);
+      if (!notebook.rowCount) { await client.query('ROLLBACK'); res.sendStatus(404); return; }
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', ['studio-media:' + notebookId + ':' + content.digest]);
+      const seed = request.type === 'video-overview' && request.seed !== undefined ? String(request.seed) : null;
+      const duplicate = await client.query<StudioMedia>(`SELECT ${studioColumns} FROM artifacts a
+        WHERE notebook_id = $1 AND deleted_at IS NULL AND content->>'digest' = $2
+        AND (($3::text IS NULL AND status IN ('pending','processing'))
+          OR (content->'request'->>'seed' = $3 AND status IN ('pending','processing','draft','completed')))
+        ORDER BY created_at DESC LIMIT 1`, [notebookId, content.digest, seed]);
+      if (duplicate.rowCount) {
+        await client.query('COMMIT'); res.status(202).json(publicArtifact(duplicate.rows[0])); return;
+      }
+      const ready = await client.query(`SELECT 1 FROM source_chunks sc JOIN sources s ON s.id = sc.source_id
+        WHERE s.notebook_id = $1 AND s.extraction_status = 'completed' AND s.deleted_at IS NULL AND sc.deleted_at IS NULL
+        AND (cardinality($2::uuid[]) = 0 OR s.id = ANY($2::uuid[])) LIMIT 1`, [notebookId, request.sourceIds]);
+      if (!ready.rowCount) { await client.query('ROLLBACK'); res.status(422).json({ error: 'Add a ready notebook source first.' }); return; }
+      const result = await client.query<StudioMedia>(`INSERT INTO artifacts AS a (notebook_id, user_id, artifact_type, title, content, status, source_ids)
+        VALUES ($1,$2,$3,$4,$5,'pending',$6) RETURNING ${studioColumns}`, [
+        notebookId, userId, request.type, (request.topic || notebook.rows[0].name || toolNames[request.type]).slice(0, 255),
+        JSON.stringify(content), request.sourceIds,
+      ]);
+      artifact = result.rows[0];
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
+    try {
+      await enqueueStudioRun(artifact, notebookId, userId);
+      res.status(202).json(publicArtifact(artifact));
+    } catch (error) { res.status(503).json({ error: (error as Error).message }); }
+  });
+}
+
+router.post('/plan', createOrPreview(true));
+router.post('/', createOrPreview(false));
 
 router.get('/:id', route(async (req, res) => {
   const found = await find(req, res);

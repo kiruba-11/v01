@@ -16,7 +16,7 @@ export function validSourceSelection(value: unknown): value is string[] | undefi
 
 const studyFormats: Record<ChatStudyKind, string> = {
   flashcards: '{"kind":"flashcards","title":"…","cards":[{"question":"…","answer":"… [1]"}]}',
-  questions: '{"kind":"questions","title":"…","questions":[{"type":"multiple-choice","prompt":"…","choices":["…","…"],"answer":"exact text of one choice","explanation":"… [1]","hint":"optional hint"},{"type":"true-false","prompt":"…","answer":"true or false","explanation":"… [1]"},{"type":"short-answer","prompt":"…","answer":"short canonical answer","alternatives":["acceptable wording"],"explanation":"… [1]"}]}',
+  questions: '{"kind":"questions","title":"…","questions":[{"type":"multiple-choice","prompt":"…","choices":["…","…"],"answer":"exact text of one choice","explanation":"… [1]","scenario":"optional context","choiceExplanations":["reason for each option in choice order"],"hint":"optional hint"},{"type":"true-false","prompt":"…","answer":"true or false","explanation":"… [1]"},{"type":"short-answer","prompt":"…","answer":"short canonical answer","alternatives":["acceptable wording"],"explanation":"… [1]"}]}',
   revision: '{"kind":"revision","title":"…","sessions":[{"title":"…","task":"… [1]"}]}',
 };
 
@@ -149,7 +149,7 @@ export async function* streamChatRequest(input: ChatRequest): ReturnType<typeof 
   }
 
   const format = command.study
-    ? `Return one valid JSON object with no Markdown fences or surrounding prose. If the evidence supports the task, use this shape: ${studyFormats[command.study]}. A short activity with even one well-supported item is useful. Reduce the number of items when evidence is limited. Localize display text while keeping keys, kind, type, and true/false answer literals in English. Put citations such as [1] in answers, explanations and revision tasks. Keep answers out of question prompts and hints. Use {"kind":"no-evidence","message":"short explanation"} only when there is no usable evidence for any item on the topic.`
+    ? `Return one valid JSON object with no Markdown fences or surrounding prose. If the evidence supports the task, use this shape: ${studyFormats[command.study]}. A short activity with even one well-supported item is useful. Reduce the number of items when evidence is limited. Localize display text while keeping keys, kind, type, and true/false answer literals in English. Put citations such as [1] in answers, explanations and revision tasks. Keep answers out of question prompts, scenarios, and hints. For practice questions, include a scenario only when it adds useful context and label hypothetical applications clearly. Explain why the correct answer fits the question and, for multiple-choice questions, why each distractor does not fit. Use choiceExplanations in the same order as choices. Use {"kind":"no-evidence","message":"short explanation"} only when there is no usable evidence for any item on the topic.`
     : 'Use Markdown headings and lists where appropriate.';
   const commandSettings: ChatSettings = {
     ...settings,

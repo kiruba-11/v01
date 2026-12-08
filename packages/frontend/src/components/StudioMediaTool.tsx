@@ -1,3 +1,4 @@
+import { CreativeBriefFields, CreativeClarification, CreativePlanActions, CreativePlanPreview, creativeError, useCreativeBrief, type SavedCreative } from './StudioCreativeBrief';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
@@ -5,17 +6,21 @@ import { ChevronLeft, ChevronRight, Download, RefreshCw, Settings2, Trash2, X } 
 import api from '../lib/api';
 import { speechProviderLabels, type SpeechVoice } from '../lib/speechSettings';
 import { useWebSocket } from '../hooks/useWebSocket';
+import StudioStyleGallery, { videoStyles } from './StudioStyleGallery';
 import '../styles/studioMedia.css';
 
 export type MediaTool = 'audio-overview' | 'slide-deck' | 'video-overview';
 export type MediaCapabilities = { provider: string | null; voices: SpeechVoice[]; defaultVoice?: string; audio: boolean; video: boolean; silentVideo?: boolean; audioReason: string; videoReason: string };
 type Slide = { title: string; bullets: string[]; notes: string; references: number[]; diagram: string[]; chart: { label: string; value: number; source: number }[] };
-type VideoDirection = { composition: string; environment: string; camera: string; headline: string; palette: string; subject: string; objects: { label: string; kind: string; reveal: number; mention?: string }[] };
-type Scene = { title: string; visual: string; labels: string[]; animation: string; values: number[]; transition: string; duration: number; turns: { speaker: number; text: string }[]; references: number[]; asset?: string; direction?: VideoDirection };
+type CastBeat = { action: string; expression: string; reveal: number; mention?: string; bubble?: string };
+type CastActor = { role: string; position: string; beats: CastBeat[] };
+type VideoDirection = { renderStyle?: string; composition: string; environment: string; camera: string; headline: string; palette: string; subject: string; objects: { label: string; kind: string; reveal: number; mention?: string }[]; characters?: CastActor[] };
+type Scene = { title: string; visual: string; labels: string[]; animation: string; values: number[]; transition: string; duration: number; turns: { speaker: number; text: string }[]; references: number[]; asset?: string; direction?: VideoDirection; lesson?: { topic: string; objective: string; keywords: string[]; estimatedNarrationSeconds?: number } };
 export type MediaArtifact = {
   id: string; title: string; type: MediaTool; status: 'pending' | 'processing' | 'draft' | 'completed' | 'failed' | 'cancelled';
   progress?: number; stage?: string; error?: string; createdAt: string; updatedAt?: string;
-  request: { style: string; aspect?: string; speakers?: number; speechProvider?: string; voices?: string[]; language?: string; seed?: number; narrationEnabled?: boolean };
+  request: { creative?: SavedCreative; style: string; aspect?: string; speakers?: number; speechProvider?: string; voices?: string[]; language?: string; seed?: number; narrationEnabled?: boolean; characterStyle?: string };
+  styleChoice?: { style: string; reason: string } | null;
   slides?: Slide[]; scenes?: Scene[]; sources?: { id: string; name: string }[];
   output?: { run: string; formats: string[]; duration?: number };
 };
@@ -45,12 +50,6 @@ export function useStudioMedia(notebookId: string) {
   });
 }
 
-const videoStyles = [
-  { value: 'reference', label: 'Reference-inspired explainer' }, { value: 'motion', label: 'Animated motion graphics' },
-  { value: 'documentary', label: 'Cinematic documentary' }, { value: 'infographic', label: 'Animated infographic' },
-  { value: 'illustrated', label: '2D illustrated explainer' }, { value: 'whiteboard', label: 'Whiteboard animation' },
-  { value: '3d', label: '3D visual explainer' }, { value: 'editorial', label: 'Editorial style' },
-];
 const animationChoices = [{ value: 'flow', label: 'Connected diagram' }, { value: 'orbit', label: 'Orbit diagram' },
   { value: 'build', label: 'Progressive construction' }, { value: 'chart', label: 'Source data chart' },
   { value: 'timeline', label: 'Timeline' }, { value: 'map', label: 'Schematic map' }];
@@ -73,13 +72,15 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
   return <label className="studio-media-check"><input type="checkbox" checked={checked} onChange={event => onChange(event.target.checked)} /> <span>{label}</span></label>;
 }
 
-function Config({ type, open, notebookId, sourceIds, language, preferredVoice, capabilities, onClose, onCreated }: {
+function Config({ type, open, notebookId, sourceIds, language, preferredVoice, capabilities, initialCreative, onClose, onCreated }: {
   type: MediaTool; open: boolean; notebookId: string; sourceIds: string[]; language: string; capabilities?: MediaCapabilities;
   preferredVoice?: string;
+  initialCreative?: SavedCreative;
   onClose: () => void; onCreated: (item: MediaArtifact) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useId();
+  const draft = useCreativeBrief(notebookId, true, initialCreative?.brief);
   const [topic, setTopic] = useState('');
   const [count, setCount] = useState('10');
   const [customCount, setCustomCount] = useState(12);
@@ -100,9 +101,12 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
   const [customDuration, setCustomDuration] = useState(type === 'audio-overview' ? 180 : 60);
   const [audioStyle, setAudioStyle] = useState('educational');
   const [style, setStyle] = useState('reference');
+  const [characterStyle, setCharacterStyle] = useState('classic');
+  const [sceneCount, setSceneCount] = useState('');
   const [narrationEnabled, setNarrationEnabled] = useState(true);
   const [reviewStoryboard, setReviewStoryboard] = useState(true);
   const [complexity, setComplexity] = useState('balanced');
+  const [audience, setAudience] = useState('general');
   const [seed, setSeed] = useState('');
   const [openingTitle, setOpeningTitle] = useState('');
   const [closingTitle, setClosingTitle] = useState('');
@@ -122,6 +126,8 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
   const slide = type === 'slide-deck', audio = type === 'audio-overview';
   const video = !slide && !audio;
   const hasNarration = audio || (video && narrationEnabled);
+  const showCharacterStyle = style === 'stickman' || style === 'character';
+  const durationSeconds = duration === 'custom' ? customDuration : Number(duration);
   const canRenderSilent = capabilities?.silentVideo ?? capabilities?.video;
   const unavailable = slide ? '' : audio ? capabilities?.audioReason : hasNarration ? capabilities?.videoReason
     : capabilities && !canRenderSilent ? 'FFmpeg and ffprobe are required to render video.' : '';
@@ -156,20 +162,29 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
   }, [open]);
   useEffect(() => () => { if (previewUrl.current) URL.revokeObjectURL(previewUrl.current); }, []);
 
-  function submit(event: FormEvent) {
-    event.preventDefault();
-    if (create.isPending || !allowed) return;
+  function mediaInput() {
     const common = { type, topic, sourceIds, language, references, introOutro };
     const narration = { speakers: hasNarration ? speakers : 1, voices: hasNarration ? voiceIds : [], speechProvider: hasNarration ? capabilities?.provider : undefined,
-      duration: duration === 'custom' ? customDuration : Number(duration), speed, music };
-    create.mutate(slide ? { ...common, aspect, count: count === 'custom' ? customCount : Number(count), density, style: slidesStyle, notes, diagrams, charts, definitions }
+      duration: durationSeconds, speed, music };
+    return slide ? { ...common, aspect, count: count === 'custom' ? customCount : Number(count), density, style: slidesStyle, notes, diagrams, charts, definitions }
       : audio ? { ...common, ...narration, format, style: audioStyle, examples, introduction, conclusion, autoTitle, speakerPause }
         : { ...common, ...narration, style, aspect, resolution, effects, subtitles: narrationEnabled && subtitles, animatedText, intensity,
-          narrationEnabled, reviewStoryboard, complexity, seed: seed === '' ? undefined : Number(seed),
-          openingTitle: introOutro ? openingTitle.trim() || undefined : undefined, closingTitle: introOutro ? closingTitle.trim() || undefined : undefined });
+          narrationEnabled, reviewStoryboard, complexity, audience, characterStyle: showCharacterStyle ? characterStyle : undefined,
+          sceneCount: sceneCount === '' ? undefined : Number(sceneCount), seed: seed === '' ? undefined : Number(seed),
+          openingTitle: introOutro ? openingTitle.trim() || undefined : undefined, closingTitle: introOutro ? closingTitle.trim() || undefined : undefined };
   }
 
-  return <dialog className="work-dialog studio-config-dialog studio-media-config" ref={dialog} aria-labelledby={heading} onClose={() => {
+  const input = mediaInput();
+  const submitting = create.isPending || draft.preview.isPending;
+  const canGenerate = allowed || Boolean(capabilities && draft.hasBrief);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting || !canGenerate) return;
+    create.mutate({ ...input, brief: draft.brief, planToken: draft.plan?.token });
+  }
+
+  return <dialog className="work-dialog studio-config-dialog studio-media-config" ref={dialog} aria-labelledby={heading}
+    onCancel={event => { if (submitting) event.preventDefault(); }} onClose={() => {
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
     previewUrl.current = '';
     setPreview('');
@@ -177,12 +192,21 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
   }}>
     <form className="studio-config-layout" onSubmit={submit}>
       <header><h2 id={heading}>Configure {mediaNames[type].toLowerCase()}</h2>
-        <button type="button" className="work-button work-icon-button" aria-label="Close media configuration" autoFocus onClick={() => dialog.current?.close()}><X size={17} /></button></header>
+        <button type="button" className="work-button work-icon-button" aria-label="Close media configuration" autoFocus disabled={submitting} onClick={() => dialog.current?.close()}><X size={17} /></button></header>
       <div className="studio-config-body">
+        <CreativePlanPreview draft={draft} title={mediaNames[type]} />
+        <CreativeClarification draft={draft} error={create.error} onAnswer={create.reset} />
+        {draft.preview.isError && <p className="work-error" role="alert">{creativeError(draft.preview.error)}</p>}
+        <fieldset className="studio-creative-controls" hidden={draft.review} disabled={submitting}>
+        <CreativeBriefFields tool={type} draft={draft}>
         <label>Topic or focus<input value={topic} maxLength={500} onChange={event => setTopic(event.target.value)} placeholder="Use the notebook’s main topics" /></label>
         {unavailable && <p className="work-error" role="status">{unavailable}</p>}
         {hasNarration && capabilities?.provider && profiles.length < speakers &&
           <p className="work-error" role="status">This speech provider has too few voices for {language}. Change Output language in Studio settings or choose another provider in Text-to-speech settings.</p>}
+        {video && <>
+          <Select label="Visual style" value={style} choices={videoStyles} onChange={setStyle} />
+          {open && <StudioStyleGallery selected={style} onSelect={setStyle} />}
+        </>}
         <div className="studio-config-grid">
           {slide ? <>
             <Select label="Number of slides" value={count} choices={[...[5, 10, 15, 20].map(value => ({ value, label: value + ' slides' })), { value: 'custom', label: 'Custom' }]} onChange={setCount} />
@@ -194,8 +218,7 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
               { value: 1, label: 'Single narrator' }, ...(profiles.length >= 2 ? [{ value: 2, label: 'Two-person conversation' }] : []),
               ...(audio && profiles.length >= 3 ? [{ value: 3, label: 'Three-speaker discussion' }] : []),
             ]} onChange={value => setSpeakers(Number(value))} />}
-            <Select label={audio ? 'Audio style' : 'Visual style'} value={audio ? audioStyle : style}
-              choices={audio ? audioStyles : videoStyles} onChange={audio ? setAudioStyle : setStyle} />
+            {audio && <Select label="Audio style" value={audioStyle} choices={audioStyles} onChange={setAudioStyle} />}
             <Select label="Duration" value={duration} choices={[...length, { value: 'custom', label: 'Custom duration' }]} onChange={setDuration} />
             {duration === 'custom' && <label>Custom duration in seconds<input type="number" required min={audio ? 30 : 15} max={audio ? 1800 : 600}
               value={customDuration || ''} onChange={event => setCustomDuration(Number(event.target.value))} /></label>}
@@ -211,7 +234,15 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
             {audio ? <Select label="File format" value={format} choices={[{ value: 'mp3', label: 'MP3' }, { value: 'wav', label: 'WAV' }]} onChange={setFormat} /> : <>
               <Select label="Resolution" value={resolution} choices={options(['720p', '1080p'])} onChange={setResolution} />
               <Select label="Animation intensity" value={intensity} choices={options(['low', 'medium', 'high'])} onChange={setIntensity} />
-              <Select label="Visual complexity" value={complexity} choices={options(['simple', 'balanced', 'detailed'])} onChange={setComplexity} />
+              <Select label="Animation complexity" value={complexity} choices={options(['simple', 'balanced', 'detailed'])} onChange={setComplexity} />
+              <Select label="Audience level" value={audience} choices={[
+                { value: 'beginner', label: 'Beginner' }, { value: 'general', label: 'General audience' }, { value: 'advanced', label: 'Advanced' },
+              ]} onChange={setAudience} />
+              <label>Scene count<input type="number" min={1} max={Math.min(40, Math.floor(durationSeconds / 3))} step={1} value={sceneCount}
+                placeholder="Automatic" onChange={event => setSceneCount(event.target.value)} /></label>
+              {showCharacterStyle && <Select label="Character style" value={characterStyle} choices={[
+                { value: 'classic', label: 'Classic' }, { value: 'color', label: 'Color accents' }, { value: 'ink', label: 'Ink outlines' },
+              ]} onChange={setCharacterStyle} />}
               <label>Generation seed<input type="number" min={0} max={4294967295} step={1} value={seed}
                 placeholder="Automatic variation" onChange={event => setSeed(event.target.value)} /></label>
             </>}
@@ -249,11 +280,16 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
           <label>Opening title<input value={openingTitle} maxLength={90} placeholder="Generate from sources" onChange={event => setOpeningTitle(event.target.value)} /></label>
           <label>Closing title<input value={closingTitle} maxLength={90} placeholder="Generate from sources" onChange={event => setClosingTitle(event.target.value)} /></label>
         </div>}
-        {create.isError && <p className="work-error" role="alert">{errorMessage(create.error)}</p>}
+        </CreativeBriefFields>
+        </fieldset>
+        {create.isError && creativeError(create.error) && <p className="work-error" role="alert">{creativeError(create.error)}</p>}
       </div>
-      <footer className="work-actions"><button className="work-button work-primary" disabled={!allowed || create.isPending}>
-        {create.isPending ? 'Queuing…' : slide ? 'Generate slides' : audio ? 'Generate audio' : reviewStoryboard ? 'Generate storyboard' : 'Generate and render video'}
-      </button></footer>
+      <footer className="work-actions">
+        <button type="submit" className="work-button work-primary" disabled={!canGenerate || submitting || !!draft.clarification}>
+          {create.isPending ? 'Starting…' : slide ? 'Generate slides' : audio ? 'Generate audio' : 'Generate video'}
+        </button>
+        <CreativePlanActions draft={draft} input={input} busy={create.isPending} />
+      </footer>
     </form>
   </dialog>;
 }
@@ -399,9 +435,29 @@ function MediaEditor({ item, notebookId, onUpdate, onRun }: {
         <p>{scene.visual}</p>
         {scene.direction && <p className="work-muted">{[scene.direction.composition, scene.direction.environment, scene.direction.camera].map(titleCase).join(' · ')}</p>}
         <p className="work-muted">{scene.labels.join(' · ')}</p>
-        <details><summary>{item.request.narrationEnabled === false ? 'Scene summary' : 'Narration'}</summary>{scene.turns.map((turn, n) => <p key={n}>
-          {item.request.narrationEnabled !== false && <strong>Speaker {turn.speaker + 1} </strong>}{turn.text}
-        </p>)}</details>
+        {scene.direction?.characters?.length ? <details><summary>Character actions</summary>
+          {scene.direction.characters.map(actor => <div key={actor.role}>
+            <strong>{titleCase(actor.role)} · {titleCase(actor.position)}</strong>
+            <ul>{actor.beats.map((beat, n) => <li key={n}>{titleCase(beat.action)} · {titleCase(beat.expression)}
+              {beat.mention ? ' · Cue “' + beat.mention + '”' : ' · ' + Math.round(beat.reveal * 100) + '% into scene'}
+              {beat.bubble && ' · “' + beat.bubble + '”'}
+            </li>)}</ul>
+          </div>)}
+        </details> : null}
+        {scene.lesson && <>
+          <p><strong>{scene.lesson.topic}</strong></p>
+          {scene.lesson.objective !== scene.lesson.topic && <p>{scene.lesson.objective}</p>}
+          {scene.lesson.keywords.length > 0 && <p className="work-muted">{scene.lesson.keywords.join(' · ')}</p>}
+        </>}
+        {scene.lesson?.estimatedNarrationSeconds !== undefined && <p className="work-muted">
+          Estimated voiceover {Math.round(scene.lesson.estimatedNarrationSeconds)}s
+        </p>}
+        {(item.request.narrationEnabled !== false || !scene.lesson) && <details>
+          <summary>{item.request.narrationEnabled === false ? 'Scene summary' : 'Narration'}</summary>
+          {scene.turns.map((turn, n) => <p key={n}>
+            {item.request.narrationEnabled !== false && <strong>Speaker {turn.speaker + 1} </strong>}{turn.text}
+          </p>)}
+        </details>}
       </>}
       {referenceLabels && <p className="work-muted">Sources · {referenceLabels}</p>}
     </div>
@@ -456,8 +512,8 @@ function MediaEditor({ item, notebookId, onUpdate, onRun }: {
       }} /></label>
       {scene.asset && <button className="work-button" type="button" onClick={() => updateScene({ ...scene, asset: undefined })}>Use generated diagram only</button>}
     </fieldset>}
-    {scene && <Select label="Video style" value={edits?.style ?? item.request.style} choices={videoStyles}
-      onChange={style => setEdits(previous => ({ ...previous, style }))} />}
+    {scene && <Select label="Video style" value={edits?.style ?? item.request.style} choices={videoStyles.filter(style => style.value !== 'auto' || item.request.style === 'auto')}
+      onChange={style => setEdits(previous => ({ ...previous, style: style === 'auto' ? undefined : style }))} />}
     {(action.isError || upload.isError) && <p className="work-error" role="alert">{errorMessage(action.error ?? upload.error)}</p>}
     <div className="work-actions">
       {edits && <button className="work-button" type="button" disabled={busy} onClick={() => action.mutate({})}>Save edits</button>}
@@ -504,12 +560,15 @@ export default function StudioMediaTool({ type, notebookId, sourceIds, language,
 
   return <div className="studio-media">
     <Config key={type} type={type} open={visible && configure} notebookId={notebookId} sourceIds={sourceIds} language={language} preferredVoice={preferredVoice}
-      capabilities={capabilities} onClose={() => setConfigure(false)} onCreated={next => { update(next); onActive(next.id); }} />
+      capabilities={capabilities} initialCreative={item?.request.creative} onClose={() => setConfigure(false)} onCreated={next => { update(next); onActive(next.id); }} />
     {!item ? <>
       <p className="work-muted">Choose output settings for {mediaNames[type].toLowerCase()}.</p>
       <button className="work-button" type="button" onClick={() => setConfigure(true)}><Settings2 size={15} /> Configure generation</button>
     </> : <>
       <h3>{item.title}</h3>
+      {item.request.style === 'auto' && item.styleChoice && <p className="work-muted">
+        {videoStyles.find(style => style.value === item.styleChoice?.style)?.label} · {item.styleChoice.reason}
+      </p>}
       {item.request.seed !== undefined && <p className="work-muted">Generation seed {item.request.seed}</p>}
       <p className="work-muted" role="status">{item.stage || titleCase(item.status)}</p>
       {busy && <><progress max={100} value={item.progress ?? 0} aria-label="Studio job progress" />

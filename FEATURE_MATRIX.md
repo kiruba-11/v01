@@ -53,7 +53,6 @@
 | Reports | ✅ Implemented | Executive briefing documents and research summaries |
 | Flashcards | ✅ Implemented | Interactive study Q&A flip cards |
 | Quiz | ✅ Implemented | Multiple-choice practice quizzes with scoring |
-| Infographic | ✅ Implemented | Visual statistics, timelines, and process summaries |
 | Data Table | ✅ Implemented | Extracted tabular data with CSV export |
 
 ## F. Multilingual Support & Theme System

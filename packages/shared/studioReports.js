@@ -1,0 +1,10 @@
+export const reportTemplates = {
+  custom: { name: 'Create Your Own', description: 'Build a report around your own questions and outline.', structure: 'Introduction, main findings, conclusion', style: 'Clear and direct', tone: 'Neutral' },
+  briefing: { name: 'Briefing Doc', description: 'Surface the findings and implications a decision-maker needs.', structure: 'Executive summary, key findings, implications, open questions, conclusion', style: 'Scannable and concise', tone: 'Professional' },
+  study: { name: 'Study Guide', description: 'Learn core ideas with examples and opportunities to test recall.', structure: 'Learning objectives, core concepts, worked examples, review and knowledge checks', style: 'Step-by-step explanations', tone: 'Encouraging' },
+  blog: { name: 'Blog Post', description: 'Develop a readable narrative for a broad audience.', structure: 'Opening hook, context, narrative sections with examples, closing takeaway', style: 'Conversational storytelling', tone: 'Engaging' },
+  architecture: { name: 'Architecture Framework', description: 'Explain system boundaries, components, flows, and trade-offs.', structure: 'Scope, constraints, system boundaries, components and flows, trade-offs, conclusion', style: 'Precise technical analysis', tone: 'Technical' },
+  case: { name: 'Technical Case Study', description: 'Trace a technical problem, approach, and evidenced outcomes.', structure: 'Context, problem, approach, implementation, outcomes and limitations, lessons', style: 'Evidence-led narrative', tone: 'Analytical' },
+  primer: { name: 'Concept Primer', description: 'Introduce an unfamiliar concept with definitions and examples.', structure: 'Introduction, definition, how it works, examples, common pitfalls, summary', style: 'Plain language with defined terms', tone: 'Approachable' },
+  comparative: { name: 'Comparative Breakdown', description: 'Evaluate alternatives against consistent criteria.', structure: 'Introduction, alternatives, comparison criteria, comparison table, trade-offs and conclusion', style: 'Parallel treatment across alternatives', tone: 'Balanced' },
+};

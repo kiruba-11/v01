@@ -81,7 +81,13 @@ export default function ChatMessage({ message, notebookId, conversationId, onReg
       <div className="research-answer-label"><Sparkles size={16} aria-hidden="true" /> SourcePilot</div>
       {preparingStudy ? <p className="work-muted">Preparing your study activity…</p> :
         study ? <ChatStudyOutput key={message.content} output={study} storageKey={`sourcepilot.revision.${notebookId}.${message.id}`}
-          citationCount={inlineCount} onCitation={openCitation} /> :
+          citationCount={inlineCount} onCitation={openCitation}
+          onTutor={question => window.dispatchEvent(new CustomEvent('chat-follow-up', { detail: { question } }))}
+          onReport={async text => {
+            const comment = text.length > 2000 ? text.slice(0, 1400) + '\n…\n' + text.slice(-550) : text;
+            await api.post(`/notebooks/${notebookId}/chat/${conversationId}/messages/${message.id}/feedback`, { rating: 'thumbs_down', comment });
+            setFeedback({ rating: 'thumbs_down', comment });
+          }} /> :
         <MarkdownRenderer content={message.content} citationCount={inlineCount} onCitation={openCitation} />}
       {!partial && <>
         <div className="work-actions research-answer-actions">

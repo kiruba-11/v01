@@ -348,12 +348,6 @@ SourcePilot is a comprehensive research, knowledge intelligence, and learning pl
 - User can edit and add nodes.
 - Export as PNG, SVG, or interactive HTML.
 
-### K.6 Infographics
-- Auto-generated visual summaries and data visualizations.
-- Charts, timelines, comparison tables, entity maps.
-- Integration with source data.
-- Export as PNG, SVG, or interactive HTML.
-
 ### K.7 Presentations (PPTX)
 - Auto-generated slide deck with:
   - Title slide, outline, content slides, summary, Q&A.

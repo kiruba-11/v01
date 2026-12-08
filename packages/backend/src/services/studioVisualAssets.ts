@@ -31,6 +31,10 @@ export function cover(ctx: Canvas, image: Image, area: Box, zoom = 1, offsetX = 
 
 // These silhouettes are assembled from primitives and selected from the storyboard subject.
 export function identifyObject(label: string): ObjectKind {
+  if (/\b(vapor|steam|evaporat\w*)\b/i.test(label)) return 'vapor';
+  if (/\b(clouds?|condens\w*)\b/i.test(label)) return 'cloud';
+  if (/\b(rains?|droplets?|precipitation|surface water|rivers?|groundwater|oceans?|runoff)\b/i.test(label)) return 'water';
+  if (/\b(sun|sunlit|sunlight|solar|sunshine)\b/i.test(label)) return 'sun';
   if (/\b(pods?|containers?|replicas?|packages?|cargo)\b/i.test(label)) return 'container';
   if (/\b(nodes?|servers?|kubelet|cluster|database|storage)\b/i.test(label)) return 'server';
   if (/\b(network|services?|routing|traffic|endpoint|apis?)\b/i.test(label)) return 'network';
@@ -41,6 +45,11 @@ export function identifyObject(label: string): ObjectKind {
   if (/\b(documents?|config|rules|policy|book|notes|timeline|records?)\b/i.test(label)) return 'document';
   if (/\b(scheduler|engine|controller|tools?|machines?|device|workflow)\b/i.test(label)) return 'tool';
   return 'idea';
+}
+
+export function sceneObjectKind(label: string, planned: ObjectKind): ObjectKind {
+  const subject = identifyObject(label);
+  return subject === 'water' || subject === 'cloud' || subject === 'sun' || subject === 'vapor' || planned === 'idea' ? subject : planned;
 }
 
 export function illustration(ctx: Canvas, kind: ObjectKind, x: number, y: number, size: number, fill: string, accent: string, time = 0, outline = false) {
@@ -104,6 +113,37 @@ export function illustration(ctx: Canvas, kind: ObjectKind, x: number, y: number
       for (let n = 0; n < 4; n++) {
         const h = [24, 46, 34, 57][n] * (0.83 + 0.17 * Math.sin(time + n));
         panel(n * 18 - 31, 28 - h, 12, h);
+      }
+      break;
+    case 'sun':
+      disk(ctx, 0, 0, 20, fill);
+      for (let n = 0; n < 8; n++) {
+        const angle = n * Math.PI / 4 + time * 0.12;
+        line(ctx, 28 * Math.cos(angle), 28 * Math.sin(angle), 38 * Math.cos(angle), 38 * Math.sin(angle), outline ? fill : accent, 3.5);
+      }
+      break;
+    case 'water':
+      ctx.fillStyle = fill; ctx.strokeStyle = fill; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, -40);
+      ctx.bezierCurveTo(8, -23, 27, -11, 27, 8); ctx.bezierCurveTo(27, 41, -27, 41, -27, 8);
+      ctx.bezierCurveTo(-27, -11, -8, -23, 0, -40); ctx.closePath();
+      if (outline) ctx.stroke(); else ctx.fill();
+      line(ctx, -10, 21, 8, 21 + 2 * Math.sin(time * 3), outline ? fill : accent, 3);
+      break;
+    case 'cloud': {
+      const offset = 3 * Math.sin(time);
+      for (const [cx, cy, r] of [[-21, 0, 15], [-6, -9, 22], [15, -5, 18], [27, 2, 13]]) {
+        disk(ctx, cx + offset, cy, r, fill);
+      }
+      if (!outline) for (const x of [-17, 3, 22]) line(ctx, x + offset, 13, x + offset - 4, 25, accent, 2.5);
+      break;
+    }
+    case 'vapor':
+      for (const n of [-1, 0, 1]) {
+        const x = n * 19;
+        const drift = Math.sin(time * 2 + n) * 5;
+        ctx.strokeStyle = fill; ctx.lineWidth = 4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x, 37); ctx.bezierCurveTo(x - 19 + drift, 13, x + 22 + drift, -4, x, -36); ctx.stroke();
       }
       break;
     case 'idea':

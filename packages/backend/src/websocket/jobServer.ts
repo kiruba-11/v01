@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { createLogger } from '../utils/logger.js';
 import jwt from 'jsonwebtoken';
-import { getJwtSecret } from '../utils/jwtSecret.js';
+import { verifyAccessToken } from '../middleware/auth.js';
 import { getPool } from '../db/init.js';
 
 const logger = createLogger('websocket-jobs');
@@ -15,19 +15,6 @@ interface WSConnection {
 
 const connections = new Map<string, WSConnection[]>();
 
-
-/**
- * Extract user ID from JWT token in query string
- */
-function extractUserIdFromToken(token: string): string | null {
-  try {
-    const decoded = jwt.verify(token, getJwtSecret());
-    return typeof decoded === 'object' && typeof decoded.userId === 'string' ? decoded.userId : null;
-  } catch (error) {
-    logger.warn('Invalid WebSocket token', { error: (error as Error).message });
-    return null;
-  }
-}
 
 /**
  * Broadcast job status update to all connections watching the notebook
@@ -104,12 +91,18 @@ export function initializeWebSocketServer(server: any): void {
       return;
     }
 
-    const userId = extractUserIdFromToken(token);
-    if (!userId) {
-      logger.warn('WebSocket connection rejected: invalid token');
-      ws.close(4001, 'Invalid token');
+    let claims;
+    try {
+      claims = verifyAccessToken(token);
+    } catch (error) {
+      if (error instanceof jwt.TokenExpiredError) ws.close(4002, 'Access token expired');
+      else ws.close(4001, 'Invalid token');
       return;
     }
+    const { userId, exp } = claims;
+    const expires = setTimeout(() => ws.close(4002, 'Access token expired'), Math.max(0, exp * 1000 - Date.now()));
+    expires.unref();
+    ws.once('close', () => clearTimeout(expires));
 
     // Parse notebook IDs (can be comma-separated or single)
     const notebookIds = new Set<string>();

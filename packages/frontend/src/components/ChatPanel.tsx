@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, ty
 import { ArrowUp, ChevronDown, Download, FolderTree, GraduationCap, MessageSquare, NotebookPen, Paperclip, Plus, Search, Settings2, Share2, Sparkles, Square, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
-import api from '../lib/api';
+import api, { authenticatedFetch } from '../lib/api';
 import { readEventStream } from '../lib/eventStream';
 import { downloadFile } from '../lib/download';
 import { studyMarkdown } from '../lib/chatStudy';
@@ -143,7 +143,6 @@ export default function ChatPanel({ notebookId, sourceIds = [], sources = [], on
   studioDraft?: { text: string }; onSaveNote?: (content: string) => void;
 }) {
   const base = `/notebooks/${notebookId}/chat`;
-  const token = useAuthStore(state => state.token);
   const accountId = useAuthStore(state => state.user?.id ?? 'local');
   const preferencesKey = 'sourcepilot.response.preferences.' + accountId + '.' + notebookId;
   const client = useQueryClient();
@@ -352,9 +351,9 @@ export default function ChatPanel({ notebookId, sourceIds = [], sources = [], on
       setDraft('');
       setImages([]);
       setStream({ user, assistant });
-      const response = await fetch(`/api${base}/${chatId}/messages/stream`, {
+      const response = await authenticatedFetch(`${base}/${chatId}/messages/stream`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: text, images: sentImages, sourceIds: sourceScope === 'all' ? [] : sourceIds, settings: responseSettings }),
         signal: request.signal,
       });

@@ -16,7 +16,9 @@ export function normalizeStudyAnswer(value) {
 
 function isQuestion(value) {
   if (!record(value) || !text(value.prompt) || !text(value.answer) || !text(value.explanation)) return false;
-  if ((value.hint !== undefined && typeof value.hint !== 'string') ||
+  if ((value.scenario !== undefined && !text(value.scenario)) ||
+    (value.choiceExplanations !== undefined && (!texts(value.choiceExplanations) || value.choiceExplanations.length !== (value.type === 'true-false' ? 2 : value.choices?.length))) ||
+    (value.hint !== undefined && typeof value.hint !== 'string') ||
     (value.alternatives !== undefined && !texts(value.alternatives))) return false;
   const answer = normalizeStudyAnswer(value.answer);
   if (value.type === 'multiple-choice') {
