@@ -1,3 +1,4 @@
+import { useStepTransition } from '../hooks/useStepTransition';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, Bookmark, CheckCircle2, MessageSquare, TriangleAlert } from 'lucide-react';
 import { normalizeStudyAnswer } from '../lib/chatStudy';
@@ -86,6 +87,7 @@ export default function QuizReview({ questions, storageKey, renderText, onTutor,
   }, [progress, signature, storageKey]);
 
   const index = review?.indices[review.position] ?? progress.index;
+  const questionPane = useStepTransition(String(index), index, true, 18);
   const question = questions[index];
   if (!question) return null;
   const attempt = progress.attempts[index] ?? {};
@@ -126,7 +128,7 @@ export default function QuizReview({ questions, storageKey, renderText, onTutor,
       <span role="status">{completed} of {questions.length} answered{completed > 0 && ` · ${score} correct`}</span>
     </header>
     <progress aria-label="Quiz progress" max={questions.length} value={completed} />
-    <div className="quiz-question" key={index}>
+    <div className="quiz-question" ref={questionPane} key={index}>
       {question.scenario && <aside className="quiz-scenario"><strong>Apply it</strong>{render(question.scenario)}</aside>}
       <div className="quiz-prompt" id={`${id}-prompt`}>{render(question.prompt)}</div>
       {question.hint && !submitted && <details><summary>Show hint</summary>{render(question.hint)}</details>}

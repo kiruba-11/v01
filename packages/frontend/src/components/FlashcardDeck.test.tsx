@@ -2,7 +2,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { renderToStaticMarkup } from 'react-dom/server';
 import FlashcardDeck from './FlashcardDeck';
 import ChatStudyOutput from './ChatStudyOutput';
 
@@ -79,7 +78,7 @@ it('records ratings once per card and restores the selected rating on reopening'
   expect(JSON.parse(localStorage.getItem('progress') ?? '{}')).toEqual({ 0: 'know', 1: 'unsure' });
   act(() => root.render(null));
   act(() => root.render(deck));
+  expect(button('Know')?.getAttribute('aria-pressed')).toBe('true');
   click(button('Next'));
   expect(button('Not sure')?.getAttribute('aria-pressed')).toBe('true');
-  expect(renderToStaticMarkup(deck)).toContain('aria-pressed="true">Know');
 });

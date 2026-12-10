@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { ChevronDown, Pencil, RefreshCw, Sparkles } from 'lucide-react';
-import api from '../lib/api';
+import api, { apiErrorMessage } from '../lib/api';
 
 export type Brief = { description: string; advanced: string; preferences: Record<string, string> };
 type Plan = {
@@ -92,13 +92,16 @@ export function useCreativeBrief(notebookId: string, media: boolean, initial?: B
 type Draft = ReturnType<typeof useCreativeBrief>;
 
 function promptFrom(error: unknown): Clarification | undefined {
-  const data = isAxiosError(error) ? error.response?.data : undefined;
-  return data?.status === 'clarify' ? data : undefined;
+  const data = isAxiosError<Partial<Record<keyof Clarification, unknown>>>(error) ? error.response?.data : undefined;
+  if (data?.status !== 'clarify' || typeof data.question !== 'string') return;
+  const suggestions = Array.isArray(data.suggestions)
+    ? data.suggestions.filter((item: unknown): item is string => typeof item === 'string')
+    : [];
+  return { status: 'clarify', question: data.question, suggestions };
 }
 
 export function creativeError(error: unknown) {
-  const data = isAxiosError(error) ? error.response?.data : undefined;
-  return data?.status === 'clarify' ? '' : data?.error || 'Studio could not complete this request. Try again.';
+  return promptFrom(error) ? '' : apiErrorMessage(error, 'Studio could not complete this request. Try again.');
 }
 
 export function CreativeBriefFields({ tool, draft, children }: { tool: string; draft: Draft; children?: ReactNode }) {
@@ -143,7 +146,7 @@ export function CreativeClarification({ draft, error, onAnswer }: { draft: Draft
   const clarification = draft.clarification ?? promptFrom(error);
   const heading = useId();
   if (!clarification) return null;
-  function useAnswer(value: string) {
+  function submitAnswer(value: string) {
     draft.answerQuestion(value);
     onAnswer();
   }
@@ -151,10 +154,10 @@ export function CreativeClarification({ draft, error, onAnswer }: { draft: Draft
     <h3 id={heading}>Arivu needs one detail</h3>
     <p>{clarification.question}</p>
     {clarification.suggestions.length > 0 && <div className="work-actions">{clarification.suggestions.map((suggestion, index) =>
-      <button type="button" key={index} className="work-button" onClick={() => useAnswer(suggestion)}>{suggestion}</button>)}</div>}
+      <button type="button" key={index} className="work-button" onClick={() => submitAnswer(suggestion)}>{suggestion}</button>)}</div>}
     <label>Your answer<input value={draft.answer} maxLength={400} onChange={event => draft.setAnswer(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (draft.answer.trim()) useAnswer(draft.answer); } }} /></label>
-    <button type="button" className="work-button" disabled={!draft.answer.trim()} onClick={() => useAnswer(draft.answer)}>Use answer</button>
+      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); if (draft.answer.trim()) submitAnswer(draft.answer); } }} /></label>
+    <button type="button" className="work-button" disabled={!draft.answer.trim()} onClick={() => submitAnswer(draft.answer)}>Use answer</button>
   </section>;
 }
 

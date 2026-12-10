@@ -1,5 +1,6 @@
+import { useStepTransition } from '../hooks/useStepTransition';
 import { useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, AudioLines, Cpu, Database, Download, LogOut, Palette, RefreshCw, User } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
@@ -47,7 +48,14 @@ function ProviderStatusPanel() {
 export default function SettingsPage() {
   const { token, user, logout } = useAuthStore();
   const { theme, setTheme } = useTheme();
-  const [section, setSection] = useState<Section>('account');
+  const [params, setParams] = useSearchParams();
+  const section = SECTIONS.find(item => item.id === params.get('section'))?.id ?? 'account';
+  const setSection = (next: Section) => setParams(previous => {
+    const updated = new URLSearchParams(previous);
+    updated.set('section', next);
+    return updated;
+  }, { replace: true });
+  const settingsPane = useStepTransition<HTMLElement>(section, SECTIONS.findIndex(item => item.id === section));
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState(false);
   if (!token) return <Navigate to="/login" replace />;
@@ -71,7 +79,7 @@ export default function SettingsPage() {
       <nav className="glass-pill-nav glass-pill-nav--stacked" aria-label="Settings sections">
         {SECTIONS.map(({ id, label, Icon }) => <button className="glass-pill-tab" key={id} aria-pressed={section === id} onClick={() => setSection(id)}><Icon size={17} /> {label}</button>)}
       </nav>
-      <section className="settings-content">
+      <section className="settings-content" ref={settingsPane}>
         {section === 'account' && <>
           <h1>Account</h1><div className="settings-row"><span>Display name</span><strong>{user?.name || '—'}</strong></div>
           <div className="settings-row"><span>Email</span><strong>{user?.email || '—'}</strong></div>

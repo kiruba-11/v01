@@ -1,3 +1,4 @@
+import { useStepTransition } from '../hooks/useStepTransition';
 import { CreativeBriefFields, CreativeClarification, CreativePlanActions, CreativePlanPreview, creativeError, useCreativeBrief, type Brief, type SavedCreative } from './StudioCreativeBrief';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -282,6 +283,12 @@ export default function StudioPanel({ notebookId, sourceIds, visible, onUseInCha
       if (!feedback) actionsDialog.current?.close();
     },
   });
+  const resultPhase = generate.isPending || createKnowledge.isPending ? 'generating' : artifact ? 'result' : 'configure';
+  const studioPane = useStepTransition(
+    selected ? `${selected.id}:${resultPhase}:${artifact?.id ?? ''}` : category,
+    !selected ? 0 : resultPhase === 'configure' ? 1 : resultPhase === 'generating' ? 2 : 3,
+    visible && !setup && !viewer,
+  );
   const generationBusy = generate.isPending || createKnowledge.isPending;
   const disabled = generationBusy || capabilities.data?.generation === false;
 
@@ -396,7 +403,7 @@ export default function StudioPanel({ notebookId, sourceIds, visible, onUseInCha
         onClick={() => settingsDialog.current?.showModal()}><Settings2 size={15} aria-hidden="true" /> Settings</button>
     </NotebookPanelHeader>
     <div className="workspace-panel-content" hidden={!visible}>
-      <div className="studio">
+      <div className="studio" ref={studioPane}>
         {storageError && <p className="work-error" role="alert">Browser storage is full or unavailable. Download any new outputs you want to keep.</p>}
         {sourceIds.length > 0 && <p className="work-muted">Using {sourceIds.length} selected {sourceIds.length === 1 ? 'source' : 'sources'}.</p>}
         {capabilities.data?.generation === false && <p className="work-error" role="status">Studio needs a configured chat provider. Check AI providers in app Settings.</p>}
@@ -609,6 +616,7 @@ function TextToolConfiguration({ tool, notebookId, initial, input, busy, error, 
   const heading = useId();
   const draft = useCreativeBrief(notebookId, false, initial);
   const submitting = busy || draft.preview.isPending;
+  const configPane = useStepTransition(draft.review ? 'review' : 'edit', draft.review ? 1 : 0);
 
   useEffect(() => { if (!dialog.current?.open) dialog.current?.showModal(); }, []);
 
@@ -621,7 +629,7 @@ function TextToolConfiguration({ tool, notebookId, initial, input, busy, error, 
       <header><h2 id={heading}>Configure {tool.title.toLowerCase()}</h2>
         <button type="button" className="work-button work-icon-button" aria-label="Close configuration" disabled={submitting}
           onClick={() => dialog.current?.close()}><X size={17} /></button></header>
-      <div className="studio-config-body">
+      <div className="studio-config-body" ref={configPane}>
         <CreativePlanPreview draft={draft} title={tool.title} />
         <CreativeClarification draft={draft} error={error} onAnswer={onEdit} />
         <fieldset className="studio-creative-controls" hidden={draft.review} disabled={submitting}>

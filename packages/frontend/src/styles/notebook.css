@@ -78,18 +78,16 @@
 
 .notebook-shell .work-button { font-weight: 500; }
 .notebook-shell .workspace-global { justify-content: flex-end; }
-.notebook-shell .workspace-global :is(.notebook-create, .notebook-share, summary),
+.notebook-shell .workspace-global :is(.notebook-create, .work-icon-button),
 .notebook-shell .workspace-identity > a {
   background: transparent;
   border-color: transparent;
   min-height: 34px;
   padding-inline: 8px;
 }
-.notebook-shell .workspace-global :is(.notebook-create, .notebook-share, summary):hover,
+.notebook-shell .workspace-global :is(.notebook-create, .work-icon-button):hover,
 .notebook-shell .workspace-identity > a:hover { background: var(--glass-hover); }
 .notebook-shell .workspace-global .notebook-create { background: var(--bg-tertiary); }
-.notebook-account .work-menu-popover { width: 190px; }
-.notebook-account .work-menu-popover > * { margin: 0; overflow-wrap: anywhere; }
 
 .notebook-shell .workspace-body { background: var(--bg-primary); }
 .notebook-shell .workspace-notes[hidden] { display: none; }
@@ -270,7 +268,7 @@
   .notebook-shell .workspace-identity .notebook-back-label { display: none; }
   .notebook-shell .workspace-switcher { justify-content: space-between; }
   .notebook-shell .workspace-global .notebook-create { background: transparent; }
-  .notebook-shell .workspace-global :is(.notebook-create, .notebook-share) span { display: none; }
+  .notebook-shell .workspace-global .notebook-create span { display: none; }
 }
 
 .research-command-popup {

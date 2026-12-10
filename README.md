@@ -69,6 +69,8 @@ npm run test:local
 npm run test:focused
 ```
 
+`test:local` runs the tests that use local fixtures and mocks. `npm test` also runs the backend integration and performance suites. Run those against a migrated test PostgreSQL database with `DATABASE_URL` and an AI provider configured in the test process environment.
+
 ### Production Build
 
 ```bash

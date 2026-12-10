@@ -1,3 +1,4 @@
+import { useStepTransition } from '../hooks/useStepTransition';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowUp, ChevronDown, Download, FolderTree, GraduationCap, MessageSquare, NotebookPen, Paperclip, Plus, Search, Settings2, Share2, Sparkles, Square, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -183,6 +184,7 @@ export default function ChatPanel({ notebookId, sourceIds = [], sources = [], on
     queryFn: async ({ signal }) => (await api.get<Conversation[]>(base, { signal })).data,
   });
   const active = selected ?? conversations.data?.[0]?.id;
+  const conversationPane = useStepTransition(active ?? 'new', 0, true, 18);
   const activeTitle = conversations.data?.find(chat => chat.id === active)?.title ?? 'Research chat';
   const historyKey = ['messages', notebookId, active];
   const history = useQuery({
@@ -492,7 +494,7 @@ export default function ChatPanel({ notebookId, sourceIds = [], sources = [], on
               </>}
             </ChatMenu>
           </div>
-          <div className="research-messages">
+          <div className="research-messages" ref={conversationPane}>
             {conversations.isPending || (active && history.isPending && !stream) ? <p role="status">Loading chat history…</p> :
               conversations.isError || history.isError ? <div className="work-empty"><p>Chat history could not load.</p><button className="work-button" onClick={() => void (conversations.isError ? conversations.refetch() : history.refetch())}>Retry</button></div> :
               !messages.length && <div className="work-empty"><MessageSquare size={24} /><h2>What are you researching?</h2><p>Ask a question about your sources or start with a summary.</p><button className="work-button" onClick={() => selectCommand({ id: 'summarize' })}>Summarize my sources</button></div>}

@@ -3,12 +3,28 @@
  * MIT License, Copyright (c) gharsh11032000 (Harsh Gupta)
  */
 
+.dashboard-card-tilt.tilted-card-figure {
+  display: grid;
+  min-width: 0;
+  cursor: auto;
+}
+.dashboard-card-tilt:is(:hover, :focus-within) { z-index: 1; }
+.dashboard-card-tilt .tilted-card-inner {
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+.dashboard-card-tilt .tilted-card-content-box {
+  flex: 1;
+  padding: 0;
+}
+.dashboard-card-tilt .tilted-card-glare { mix-blend-mode: screen; }
+
 .dashboard-card {
-  --notebook-reveal-duration: 0.64s;
-  --notebook-reveal-easing: cubic-bezier(0.23, 1, 0.32, 1);
   position: relative;
   isolation: isolate;
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: clamp(14px, 2vw, 24px);
   min-width: 0;
@@ -18,24 +34,17 @@
   background: linear-gradient(155deg, var(--dashboard-reflection), transparent 62%), var(--dashboard-card);
   color: var(--text-primary);
   line-height: 1.6;
-  transition: color var(--notebook-reveal-duration) var(--notebook-reveal-easing);
+  box-shadow: var(--glass-edge), var(--shadow);
+  transition: box-shadow .3s ease, border-color .3s ease;
 }
 
-.dashboard-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: #0a3cff;
-  opacity: 0;
-  pointer-events: none;
-  transform: skew(-24deg);
-  clip-path: circle(0% at 50% 50%);
-  transition: opacity var(--notebook-reveal-duration) var(--notebook-reveal-easing),
-    transform var(--notebook-reveal-duration) var(--notebook-reveal-easing),
-    clip-path var(--notebook-reveal-duration) var(--notebook-reveal-easing);
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .dashboard-card-tilt:hover .dashboard-card {
+    border-color: var(--dashboard-outline);
+    box-shadow: var(--glass-edge), var(--shadow-md);
+  }
 }
+.dashboard-card:focus-within { border-color: var(--dashboard-outline); }
 
 .dashboard-card h3 {
   color: inherit;
@@ -64,37 +73,11 @@
 .dashboard-card .dashboard-card-meta { font-size: 16px; min-width: 0; }
 .dashboard-card footer > .work-icon-button { flex-shrink: 0; }
 
-.dashboard-card:is(:hover, :has(:focus-visible)) { color: #fff; }
-.dashboard-card:is(:hover, :has(:focus-visible))::before {
-  opacity: 1;
-  transform: skew(0deg);
-  clip-path: circle(140.9% at 0 0);
-}
-.dashboard-card:is(:hover, :has(:focus-visible)) :is(.dashboard-book, .work-button) {
-  color: #fff;
-  background: rgb(0 0 0 / 22%);
-  border-color: rgb(255 255 255 / 35%);
-}
-.dashboard-card:is(:hover, :has(:focus-visible)) .work-button:hover {
-  background: rgb(0 0 0 / 38%);
-}
-.dashboard-card :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.dashboard-card :focus-visible { outline: 2px solid var(--accent-color); outline-offset: 2px; }
+.dashboard-card h3 a:focus-visible { outline-offset: -2px; }
 
-/* Touch devices keep their default card appearance until keyboard focus. */
-@media (hover: none) {
-  .dashboard-card:hover:not(:has(:focus-visible)) { color: var(--text-primary); }
-  .dashboard-card:hover:not(:has(:focus-visible))::before { opacity: 0; }
-  .dashboard-card:hover:not(:has(:focus-visible)) .dashboard-book {
-    color: var(--accent-color);
-    background: var(--accent-soft);
-  }
-  .dashboard-card:hover:not(:has(:focus-visible)) .work-button {
-    color: var(--text-primary);
-    background: var(--glass-control);
-    border-color: var(--border-color);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dashboard-card, .dashboard-card::before { transition: none; }
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  .dashboard-card-tilt .tilted-card-inner { transform: none !important; transition: none !important; }
+  .dashboard-card-tilt .tilted-card-glare { display: none; }
+  .dashboard-card { transition: none; }
 }

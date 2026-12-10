@@ -1,3 +1,4 @@
+import { useStepTransition } from '../hooks/useStepTransition';
 import { CreativeBriefFields, CreativeClarification, CreativePlanActions, CreativePlanPreview, creativeError, useCreativeBrief, type SavedCreative } from './StudioCreativeBrief';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -176,6 +177,7 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
 
   const input = mediaInput();
   const submitting = create.isPending || draft.preview.isPending;
+  const configPane = useStepTransition(draft.review ? 'review' : 'edit', draft.review ? 1 : 0, open);
   const canGenerate = allowed || Boolean(capabilities && draft.hasBrief);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -193,7 +195,7 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
     <form className="studio-config-layout" onSubmit={submit}>
       <header><h2 id={heading}>Configure {mediaNames[type].toLowerCase()}</h2>
         <button type="button" className="work-button work-icon-button" aria-label="Close media configuration" autoFocus disabled={submitting} onClick={() => dialog.current?.close()}><X size={17} /></button></header>
-      <div className="studio-config-body">
+      <div className="studio-config-body" ref={configPane}>
         <CreativePlanPreview draft={draft} title={mediaNames[type]} />
         <CreativeClarification draft={draft} error={create.error} onAnswer={create.reset} />
         {draft.preview.isError && <p className="work-error" role="alert">{creativeError(draft.preview.error)}</p>}
@@ -532,6 +534,8 @@ export default function StudioMediaTool({ type, notebookId, sourceIds, language,
   const client = useQueryClient();
   const endpoint = pathFor(notebookId) + '/' + item?.id;
   const busy = isRunning(item);
+  const mediaPhase = busy ? 'working' : item?.status ?? 'configure';
+  const mediaPane = useStepTransition(`${item?.id ?? ''}:${mediaPhase}`, !item ? 0 : busy ? 1 : 2, visible && !configure);
   function update(next: MediaArtifact) {
     client.setQueryData<MediaArtifact[]>(mediaKey(notebookId), current => {
       if (!current?.some(existing => existing.id === next.id)) return [next, ...(current ?? [])];
@@ -558,7 +562,7 @@ export default function StudioMediaTool({ type, notebookId, sourceIds, language,
     },
   });
 
-  return <div className="studio-media">
+  return <div className="studio-media" ref={mediaPane}>
     <Config key={type} type={type} open={visible && configure} notebookId={notebookId} sourceIds={sourceIds} language={language} preferredVoice={preferredVoice}
       capabilities={capabilities} initialCreative={item?.request.creative} onClose={() => setConfigure(false)} onCreated={next => { update(next); onActive(next.id); }} />
     {!item ? <>

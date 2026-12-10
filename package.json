@@ -5,7 +5,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "22.11.0"
+    "node": ">=22.11.0 <23"
   },
   "packageManager": "npm@10.9.0",
   "workspaces": [
@@ -22,7 +22,7 @@
     "build:frontend": "npm run build -w packages/frontend",
     "start": "npm run start -w packages/backend",
     "test": "npm run test --workspaces --if-present",
-    "test:local": "npm run test --workspaces --if-present",
+    "test:local": "npm run test:local -w packages/backend && npm run test -w packages/frontend",
     "test:focused": "npm run test:focused --workspaces --if-present",
     "test:qa": "npm run test:qa -w packages/backend",
     "test:benchmark": "npm run test:benchmark -w packages/backend",
@@ -43,5 +43,11 @@
   "dependencies": {
     "@types/ws": "^8.18.2",
     "ws": "^8.23.1"
+  },
+  "overrides": {
+    "follow-redirects": "^1.16.2",
+    "pptxgenjs": {
+      "image-size": "^2.0.3"
+    }
   }
 }

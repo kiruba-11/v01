@@ -198,6 +198,7 @@ async function start() {
     getJwtSecret();
     await initializeDatabase();
     logger.info('Database initialized');
+    await startWorker();
 
     server.listen(port, () => {
       logger.info(`Server running on port ${port}`, { apiVersion: API_VERSION });
@@ -207,9 +208,6 @@ async function start() {
       console.log(`WebSocket endpoint: ws://localhost:${port}/ws/jobs`);
     });
 
-    // Start the job worker to process source uploads, OCR, embeddings, etc.
-    // (worker runs indefinitely, processing jobs in a loop)
-    startWorker();
   } catch (error: any) {
     logger.error('Failed to start server', {
       error: error?.message || String(error),
@@ -221,4 +219,4 @@ async function start() {
   }
 }
 
-start();
+void start();

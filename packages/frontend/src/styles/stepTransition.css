@@ -1,0 +1,13 @@
+.app-route-pane { overflow-x: clip; }
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open],
+  [role="dialog"][aria-modal="true"] {
+    animation: app-step-enter 360ms cubic-bezier(.2, .75, .25, 1);
+  }
+
+  @keyframes app-step-enter {
+    from { translate: 0 14px; opacity: .35; }
+    to { translate: none; opacity: 1; }
+  }
+}

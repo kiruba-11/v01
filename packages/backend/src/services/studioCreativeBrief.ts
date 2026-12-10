@@ -17,7 +17,7 @@ export const studioPlanSchema = z.object({
   direction: line,
   narration: z.string().trim().max(500).nullish().transform(value => value || undefined),
   limitations: z.array(line).max(6).default([]),
-  options: z.record(z.union([z.string().max(80), z.number().finite(), z.boolean()])).default({}),
+  options: z.record(z.string(), z.union([z.string().max(80), z.number().finite(), z.boolean()])).default({}),
 });
 
 export type StudioBrief = z.infer<typeof studioBriefSchema>;

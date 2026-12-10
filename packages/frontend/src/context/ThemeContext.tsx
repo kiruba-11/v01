@@ -14,18 +14,17 @@ const STORAGE_KEY = 'sourcepilot_theme';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
-    // Try to load saved preference
-    const saved = localStorage.getItem(STORAGE_KEY) as Theme | null;
-    if (saved === 'light' || saved === 'dark') {
-      return saved;
-    }
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch { /* Use the default theme when storage is unavailable. */ }
 
     return 'dark';
   });
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    localStorage.setItem(STORAGE_KEY, theme);
+    try { localStorage.setItem(STORAGE_KEY, theme); } catch { /* Keep this visit's theme. */ }
     if (root.dataset.theme === theme) return;
 
     // Apply both foreground and surface colors in the same paint.

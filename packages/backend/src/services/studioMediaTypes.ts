@@ -3,7 +3,7 @@ import { studioCreativeSchema } from './studioCreativeBrief.js';
 import { speechProviderIds } from './speechProviders.js';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
-const optionalText = (max: number) => z.string().trim().max(max).nullish().transform(value => value || undefined);
+const optionalText = (max: number) => z.string().trim().max(max).nullable().transform(value => value || undefined).optional();
 const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 const common = { creative: studioCreativeSchema.optional(), language: text(50).default('English'), topic: z.string().trim().max(500).default(''), sourceIds: z.array(z.string().uuid()).max(100).default([]) };
 const narration = {

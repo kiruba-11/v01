@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 type User = { id: string; email: string; name: string | null };
-type Session = { user: User; token: string };
+export type Session = { user: User; token: string };
 
 const sessionHint = 'sourcepilot.has-session';
 const pendingLogout = 'sourcepilot.pending-logout';

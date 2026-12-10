@@ -5,6 +5,11 @@ type SessionRequest = InternalAxiosRequestConfig & { authRevision?: number; auth
 const api = axios.create({ baseURL: '/api' });
 const isAuthRoute = (url?: string) => /^(?:\/api)?(?:\/v1)?\/auth(?:\/|$)/.test(url ?? '');
 
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  const message = axios.isAxiosError<{ error?: unknown }>(error) ? error.response?.data?.error : undefined;
+  return typeof message === 'string' && message.trim() ? message : fallback;
+}
+
 function failure(status: number | undefined, body: unknown) {
   if (status !== 401 || !body || typeof body !== 'object' || !('code' in body) || body.code !== 'AUTH_FAILURE' ||
     !('details' in body) || !body.details || typeof body.details !== 'object' || !('authError' in body.details)) return;

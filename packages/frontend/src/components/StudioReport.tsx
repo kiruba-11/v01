@@ -1,3 +1,4 @@
+import { useStepTransition } from '../hooks/useStepTransition';
 import { memo, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { BookOpen, Download, FileText, List, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { reportTemplates, type ReportComponent, type ReportData, type ReportSettings, type ReportTemplate, type StudioReference } from '../../../shared/studioReports.js';
@@ -21,6 +22,7 @@ export function StudioKnowledgeSetup({ type, initial, topic: initialTopic, busy,
 }) {
   const [settings, setSettings] = useState(initial ?? defaultReportSettings);
   const [topic, setTopic] = useState(initialTopic ?? '');
+  const setupPane = useStepTransition(busy ? 'generating' : 'configure', busy ? 1 : 0);
   function change<K extends keyof ReportSettings>(name: K, value: ReportSettings[K]) {
     setSettings(previous => ({ ...previous, [name]: value }));
   }
@@ -31,7 +33,7 @@ export function StudioKnowledgeSetup({ type, initial, topic: initialTopic, busy,
   return <StudioKnowledgeDialog title={type === 'reports' ? 'Create report' : 'Generate mind map'} onClose={onClose} busy={busy}
     className={type === 'reports' ? 'knowledge-setup-dialog' : ''}>
     <form onSubmit={submit}>
-      <div className="knowledge-setup-body">
+      <div className="knowledge-setup-body" ref={setupPane}>
         {type === 'reports' && <>
           <fieldset className="knowledge-choices" disabled={busy}><legend>Format</legend>
             {([

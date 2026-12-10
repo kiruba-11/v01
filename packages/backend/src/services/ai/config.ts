@@ -10,7 +10,9 @@ export function resolveAIConfig(purpose: 'chat' | 'embedding' | 'vision' = 'chat
     : (process.env.AI_MODEL || process.env.MODEL);
 
   const apiKey = process.env.AI_API_KEY || process.env.API_KEY || '';
-  const baseUrl = process.env.AI_BASE_URL || process.env.BASE_URL;
+  const legacyBaseUrl = process.env.BASE_URL?.trim();
+  const baseUrl = process.env.AI_BASE_URL?.trim()
+    || (legacyBaseUrl && /^https?:\/\//i.test(legacyBaseUrl) ? legacyBaseUrl : undefined);
 
   // Determine provider: explicit AI_PROVIDER takes precedence, otherwise auto-detect from keys/env
   let provider: AIProviderType = envProvider;
@@ -85,13 +87,6 @@ export function resolveAIConfig(purpose: 'chat' | 'embedding' | 'vision' = 'chat
         baseUrl: baseUrl || process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai',
         model: envModel || process.env.GEMINI_MODEL || (purpose === 'embedding' ? 'text-embedding-004' : 'gemini-1.5-pro'),
       };
-    case 'omniroute':
-      return {
-        provider: 'omniroute',
-        apiKey: apiKey || process.env.OMNIROUTE_API_KEY || process.env.OMNI_API_KEY || '',
-        baseUrl: baseUrl || process.env.OMNIROUTE_BASE_URL || 'https://api.omniroute.ai/v1',
-        model: envModel || process.env.OMNIROUTE_MODEL || (purpose === 'embedding' ? 'text-embedding-3-small' : 'auto/best-chat'),
-      };
     default:
       return {
         provider: 'openai-compatible',
@@ -160,7 +155,7 @@ function resolveVisionConfig(): AIProviderConfig {
 
   // If vision-specific config exists, use it
   if (visionProvider || visionModel || visionApiKey || visionBaseUrl) {
-    let provider: AIProviderType = visionProvider || 'anthropic';
+    const provider: AIProviderType = visionProvider || 'anthropic';
 
     switch (provider) {
       case 'anthropic':

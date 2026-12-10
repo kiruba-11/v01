@@ -300,44 +300,43 @@ async function parseSpreadsheet(
   const { extractTables, warnings } = options;
 
   // Dynamic import to handle optional dependencies
-  const xlsx = (await import('xlsx')).default;
-  const workbook = xlsx.readFile(filePath);
+  const xlsx = await import('xlsx');
+  const workbook = xlsx.read(await fs.readFile(filePath), { type: 'buffer' });
 
-  let text = '';
-  const allTables: ExtractedTable[] = [];
-  const sheets: Record<string, any> = {};
+  let tablesCount = 0;
+  const sheets: Record<string, unknown[]> = Object.create(null) as Record<string, unknown[]>;
 
-  for (const sheetName of workbook.SheetNames) {
+  const pages = workbook.SheetNames.map((sheetName, index) => {
     const worksheet = workbook.Sheets[sheetName];
     const csvText = xlsx.utils.sheet_to_csv(worksheet);
-    text += `Sheet: ${sheetName}\n${csvText}\n\n`;
+    const pageNumber = index + 1;
+    const tables: ExtractedTable[] = [];
     sheets[sheetName] = xlsx.utils.sheet_to_json(worksheet);
-
     if (extractTables) {
-      const table = extractTableFromSheet(worksheet, sheetName);
-      if (table) allTables.push(table);
+      const [headers, ...rows] = xlsx.utils.sheet_to_json<string[]>(worksheet, {
+        header: 1, defval: '', raw: false, blankrows: false,
+      });
+      if (headers?.length && rows.length) {
+        tables.push({ headers, rows, pageNumber });
+        tablesCount++;
+      }
     }
-  }
-
-  const pages = workbook.SheetNames.map((sheetName, i) => {
-    const worksheet = workbook.Sheets[sheetName];
-    const csvText = xlsx.utils.sheet_to_csv(worksheet);
     return {
-      pageNumber: i + 1,
+      pageNumber,
       text: `Sheet: ${sheetName}\n${csvText}`,
-      tables: allTables.filter(t => t.pageNumber === i + 1),
+      tables,
       images: 0,
     };
   });
 
   return {
-    text,
+    text: pages.map(page => page.text).join('\n\n'),
     pages,
     metadata: {
       format: 'spreadsheet',
       sheets: workbook.SheetNames,
       sheetData: sheets,
-      tablesCount: allTables.length,
+      tablesCount,
     },
     extractionMethod: 'xlsx',
     warnings,
@@ -557,17 +556,5 @@ function parseHtmlTable(html: string, pageNumber: number): ExtractedTable | null
     return { headers: rows[0], rows: rows.slice(1), pageNumber };
   }
 
-  return null;
-}
-
-function extractTableFromSheet(worksheet: any, sheetName: string): ExtractedTable | null {
-  const range = worksheet['!ref'];
-  if (!range) return null;
-
-  const headers: string[] = [];
-  const rows: string[][] = [];
-
-  // This is a simplified extraction
-  // In practice, you'd iterate through the range
   return null;
 }

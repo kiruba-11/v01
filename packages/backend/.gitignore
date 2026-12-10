@@ -1,7 +1,14 @@
-tsconfig.json
 dist/
 src/**/*.test.ts
 !src/__tests__/source-upload.test.ts
+!src/__tests__/answer-quality.test.ts
+!src/__tests__/benchmark.test.ts
+!src/__tests__/integration/qa.test.ts
+!src/__tests__/provider-dashboard.test.ts
+!src/__tests__/retrieval.test.ts
+!src/services/ai/__tests__/aiClient.test.ts
+!src/services/documentParser.test.ts
+!src/services/rag.test.ts
 !src/services/chatCommands.test.ts
 !src/services/studioSlides.test.ts
 !src/services/studioSpeech.test.ts

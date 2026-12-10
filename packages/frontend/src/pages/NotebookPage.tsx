@@ -1,3 +1,5 @@
+import SourcePilotLogo from '../components/SourcePilotLogo';
+import { useStepTransition } from '../hooks/useStepTransition';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -53,6 +55,8 @@ function NotebookWorkspace({ id, entry: requestedEntry }: { id: string; entry?: 
   const [studioOpen, saveStudioOpen] = useSavedPanelVisibility('studio', true);
   const [overlay, setOverlay] = useState<Overlay | undefined>(() => entry === 'sources' || entry === 'studio' ? entry : (compact ? (mobileSourcesOpen ? 'sources' : mobileStudioOpen ? 'studio' : undefined) : undefined));
   const [view, setView] = useState<'chat' | 'notes'>(() => entry === 'notes' ? 'notes' : 'chat');
+  const chatPane = useStepTransition(view, 0, view === 'chat', -24);
+  const notesPane = useStepTransition(view, 1, view === 'notes', 24);
   const [noteDraft, setNoteDraft] = useState<NoteDraft>();
   const [selected, setSelected] = useState<string[]>([]);
   const [searchLaunch, setSearchLaunch] = useState<SearchLaunch>();
@@ -131,6 +135,7 @@ function NotebookWorkspace({ id, entry: requestedEntry }: { id: string; entry?: 
 
   const showSources = compact ? overlay === 'sources' : sourcesOpen;
   const showStudio = compact ? overlay === 'studio' : studioOpen;
+  const sourcesPane = useStepTransition('sources', 0, showSources, -18);
   const panelLayout = usePanelLayout();
   const [savedSourcesWidth, saveSourcesWidth] = useSavedPanelWidth('sources');
   const [savedStudioWidth, saveStudioWidth] = useSavedPanelWidth('studio');
@@ -157,8 +162,8 @@ function NotebookWorkspace({ id, entry: requestedEntry }: { id: string; entry?: 
 
   return <div className="notebook-shell">
     <header className="workspace-bar">
-      <div className="workspace-identity">{back}<span className="notebook-brand" title="SourcePilot"><BookOpen size={18} aria-label="SourcePilot" /></span><h1 title={notebook.data.name}>{notebook.data.name}</h1></div>
-      <NotebookHeaderActions notebookId={id} />
+      <div className="workspace-identity">{back}<span className="notebook-brand" title="SourcePilot"><SourcePilotLogo alt="SourcePilot" /></span><h1 title={notebook.data.name}>{notebook.data.name}</h1></div>
+      <NotebookHeaderActions />
       <div className="workspace-switcher">
         <nav className="glass-pill-nav notebook-view-pills" aria-label="Notebook views">
           <button className="glass-pill-tab" aria-pressed={view === 'chat'} onClick={() => { setView('chat'); setOverlay(undefined); }}><MessageSquare size={15} aria-hidden="true" /> Chat</button>
@@ -183,7 +188,7 @@ function NotebookWorkspace({ id, entry: requestedEntry }: { id: string; entry?: 
             <button className="notebook-rail-button notebook-rail-expand" type="button" aria-label="Expand Sources" title="Expand Sources"
               aria-expanded={false} onClick={() => expandPanel('sources')}><PanelLeftOpen size={20} aria-hidden="true" /></button>
           </div>}
-        <div className="workspace-panel-content">
+        <div className="workspace-panel-content" ref={sourcesPane}>
           <div className="notebook-source-actions"><SourceUpload notebookId={id} collapsed={!showSources} sources={sources.data} onTransfersChange={setTransfers} onUploadComplete={() => {
             void queryClient.invalidateQueries({ queryKey: ['sources', id] });
             void queryClient.invalidateQueries({ queryKey: ['notebooks'] });
@@ -205,11 +210,11 @@ function NotebookWorkspace({ id, entry: requestedEntry }: { id: string; entry?: 
           collapse={{ threshold: 64, onCollapse: () => closePanel('sources') }} />}
       </aside>
       <main className="workspace-main" ref={element => element?.toggleAttribute('inert', Boolean(compact && overlay))}>
-        <div className="workspace-chat" hidden={view !== 'chat'}><ChatPanel notebookId={id} sourceIds={usableSelection}
+        <div className="workspace-chat" ref={chatPane} hidden={view !== 'chat'}><ChatPanel notebookId={id} sourceIds={usableSelection}
           sources={readySources.map(source => ({ id: source.id, name: sourceName(source) }))} onSelectionChange={setSelected}
           searchLaunch={searchLaunch} onOpenSource={openSource}
           studioDraft={studioDraft} onSaveNote={content => openNote({ title: 'Research response', content })} /></div>
-        <div className="workspace-notes" hidden={view !== 'notes'}><NotesPanel notebookId={id} requestedNote={noteDraft} /></div>
+        <div className="workspace-notes" ref={notesPane} hidden={view !== 'notes'}><NotesPanel notebookId={id} requestedNote={noteDraft} /></div>
       </main>
       <aside id="workspace-studio" className="workspace-panel workspace-studio" data-collapsed={!showStudio} aria-label="Studio" tabIndex={-1}>
         <StudioPanel notebookId={id} sourceIds={usableSelection} visible={showStudio} onClose={() => closePanel('studio')} onExpand={() => expandPanel('studio')}

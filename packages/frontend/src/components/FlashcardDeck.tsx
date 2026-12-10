@@ -1,3 +1,4 @@
+import { useStepTransition } from '../hooks/useStepTransition';
 import { useRef, useState, type ReactNode, type MouseEvent, type KeyboardEvent } from 'react';
 import { ArrowLeft, ArrowRight, RotateCw } from 'lucide-react';
 import '../styles/flashcards.css';
@@ -25,6 +26,7 @@ export default function FlashcardDeck({ cards, storageKey, renderText }: {
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [ratings, setRatings] = useState(() => readRatings(storageKey, cards.length));
+  const cardPane = useStepTransition(String(index), index, true, 18);
   const card = cards[index];
   if (!card) return null;
 
@@ -76,7 +78,7 @@ export default function FlashcardDeck({ cards, storageKey, renderText }: {
       <span role="status">{reviewed} of {cards.length} reviewed</span>
     </div>
     <progress className="flashcard-progress" aria-label="Review progress" value={reviewed} max={cards.length} />
-    <div className="flashcard-stage" onClick={onCardClick}>
+    <div className="flashcard-stage" ref={cardPane} onClick={onCardClick}>
       <div className="flashcard-rotor" key={index} data-flipped={flipped}>
         {face('question', flipped)}
         {face('answer', !flipped)}
