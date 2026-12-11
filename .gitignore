@@ -33,3 +33,8 @@ generated/studio/
 /packages/backend/generated/studio/
 *.sqlite
 *.db
+
+# Local Kokoro ONNX model and voice weights
+/kokoro-models/
+kokoro*.onnx
+voices-v*.bin
