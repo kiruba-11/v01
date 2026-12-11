@@ -703,8 +703,15 @@ export function drawVideoFrame(ctx: Canvas, scene: Scene, request: ResolvedVideo
     const subtitleStyle = request.subtitleStyle ?? 'boxed';
     if (subtitleStyle !== 'minimal') box(ctx, caption, subtitleStyle === 'high-contrast' ? '#000000' : '#13151de8', 8);
     if (subtitleStyle === 'minimal') { ctx.save(); ctx.shadowColor = '#000000'; ctx.shadowBlur = 6; }
-    text(ctx, active.text, w / 2, caption.y, caption.w - 22, caption.h,
-      subtitleStyle === 'high-contrast' ? '#fff5b8' : '#ffffff', 'sans-serif', subtitleStyle === 'high-contrast' ? 21 : 19, 2, 'center');
+    const lines = active.text.split('\n');
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 ${subtitleStyle === 'high-contrast' ? 21 : 19}px sans-serif`;
+    ctx.fillStyle = subtitleStyle === 'high-contrast' ? '#fff5b8' : '#ffffff';
+    lines.forEach((line, index) => ctx.fillText(line, w / 2,
+      caption.y + caption.h / 2 + (index - (lines.length - 1) / 2) * 21, caption.w - 22));
+    ctx.restore();
     if (subtitleStyle === 'minimal') ctx.restore();
   }
   if (request.references && scene.references.length) {

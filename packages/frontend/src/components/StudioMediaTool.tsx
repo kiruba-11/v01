@@ -133,7 +133,8 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
   const unavailable = slide ? '' : audio ? capabilities?.audioReason : hasNarration ? capabilities?.videoReason
     : capabilities && !canRenderSilent ? 'FFmpeg and ffprobe are required to render video.' : '';
   const profiles = capabilities?.voices.filter(voice => !voice.language || voice.language === language) ?? [];
-  const allowed = slide || (hasNarration ? (audio ? capabilities?.audio : capabilities?.video) && profiles.length >= speakers : canRenderSilent);
+  const allowed = slide || (audio ? capabilities?.audio && profiles.length >= speakers
+    : hasNarration ? capabilities?.video : canRenderSilent);
   const voiceIds: string[] = [];
   for (let index = 0; index < Math.min(speakers, profiles.length); index++) {
     const eligible = profiles.filter(profile => !voiceIds.includes(profile.id));
@@ -165,7 +166,7 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
 
   function mediaInput() {
     const common = { type, topic, sourceIds, language, references, introOutro };
-    const narration = { speakers: hasNarration ? speakers : 1, voices: hasNarration ? voiceIds : [], speechProvider: hasNarration ? capabilities?.provider : undefined,
+    const narration = { speakers: audio ? speakers : 1, voices: audio ? voiceIds : [], speechProvider: audio ? capabilities?.provider : undefined,
       duration: durationSeconds, speed, music };
     return slide ? { ...common, aspect, count: count === 'custom' ? customCount : Number(count), density, style: slidesStyle, notes, diagrams, charts, definitions }
       : audio ? { ...common, ...narration, format, style: audioStyle, examples, introduction, conclusion, autoTitle, speakerPause }
@@ -203,7 +204,7 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
         <CreativeBriefFields tool={type} draft={draft}>
         <label>Topic or focus<input value={topic} maxLength={500} onChange={event => setTopic(event.target.value)} placeholder="Use the notebook’s main topics" /></label>
         {unavailable && <p className="work-error" role="status">{unavailable}</p>}
-        {hasNarration && capabilities?.provider && profiles.length < speakers &&
+        {audio && capabilities?.provider && profiles.length < speakers &&
           <p className="work-error" role="status">This speech provider has too few voices for {language}. Change Output language in Studio settings or choose another provider in Text-to-speech settings.</p>}
         {video && <>
           <Select label="Visual style" value={style} choices={videoStyles} onChange={setStyle} />
@@ -216,7 +217,7 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
             <Select label="Content per slide" value={density} choices={options(['concise', 'balanced', 'detailed'])} onChange={setDensity} />
             <Select label="Presentation style" value={slidesStyle} choices={options(['professional', 'educational', 'technical', 'minimal', 'modern', 'academic'])} onChange={setSlidesStyle} />
           </> : <>
-            {hasNarration && <Select label={audio ? 'Audio format' : 'Narration'} value={speakers} choices={[
+            {audio && <Select label="Audio format" value={speakers} choices={[
               { value: 1, label: 'Single narrator' }, ...(profiles.length >= 2 ? [{ value: 2, label: 'Two-person conversation' }] : []),
               ...(audio && profiles.length >= 3 ? [{ value: 3, label: 'Three-speaker discussion' }] : []),
             ]} onChange={value => setSpeakers(Number(value))} />}
@@ -224,15 +225,16 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
             <Select label="Duration" value={duration} choices={[...length, { value: 'custom', label: 'Custom duration' }]} onChange={setDuration} />
             {duration === 'custom' && <label>Custom duration in seconds<input type="number" required min={audio ? 30 : 15} max={audio ? 1800 : 600}
               value={customDuration || ''} onChange={event => setCustomDuration(Number(event.target.value))} /></label>}
-            {hasNarration && voiceIds.map((voiceId, index) => <div className="studio-media-voice" key={index}>
+            {audio && voiceIds.map((voiceId, index) => <div className="studio-media-voice" key={index}>
               <Select label={speakers === 1 ? 'Voice' : 'Speaker ' + (index + 1) + ' voice'}
                 value={voiceId} choices={profiles.map(profile => ({ value: profile.id, label: profile.label }))}
                 onChange={value => setVoices(voiceIds.map((current, n) => n === index ? value : current === value ? voiceId : current))} />
               <button type="button" className="work-button" disabled={voicePreview.isPending}
                 onClick={() => voicePreview.mutate(voiceId)}>Preview voice {speakers > 1 ? index + 1 : ''}</button>
             </div>)}
-            {hasNarration && <Select label="Speaking speed" value={speed} choices={[0.75, 0.9, 1, 1.1, 1.25, 1.5].map(value => ({ value, label: value + '×' }))}
+            {audio && <Select label="Speaking speed" value={speed} choices={[0.75, 0.9, 1, 1.1, 1.25, 1.5].map(value => ({ value, label: value + '×' }))}
               onChange={value => setSpeed(Number(value))} />}
+            {video && narrationEnabled && <p className="work-muted">Kokoro uses the voice, language, and speaking speed configured on the server.</p>}
             {audio ? <Select label="File format" value={format} choices={[{ value: 'mp3', label: 'MP3' }, { value: 'wav', label: 'WAV' }]} onChange={setFormat} /> : <>
               <Select label="Resolution" value={resolution} choices={options(['720p', '1080p'])} onChange={setResolution} />
               <Select label="Animation intensity" value={intensity} choices={options(['low', 'medium', 'high'])} onChange={setIntensity} />

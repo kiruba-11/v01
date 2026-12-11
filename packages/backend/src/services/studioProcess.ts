@@ -20,10 +20,10 @@ export function renderingTools() {
   return tools = { audio, video };
 }
 
-export function runStudioProcess(executable: string, args: string[], signal: AbortSignal, options: { cwd?: string; stdin?: string } = {}): Promise<string> {
+export function runStudioProcess(executable: string, args: string[], signal: AbortSignal, options: { cwd?: string; stdin?: string; timeoutMs?: number } = {}): Promise<string> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const deadline = AbortSignal.timeout(180_000);
+    const deadline = AbortSignal.timeout(options.timeoutMs ?? 180_000);
     const child = spawn(executable, args, { cwd: options.cwd, signal: AbortSignal.any([signal, deadline]), stdio: ['pipe', 'pipe', 'pipe'] });
     let output = '';
     let errors = '';
@@ -58,7 +58,7 @@ export async function validateStudioMedia(file: string, format: 'mp3' | 'wav' | 
   if (format === 'mp4' && audio) {
     const audioDuration = Number(audio.duration);
     const videoDuration = Number(video?.duration);
-    if (!Number.isFinite(audioDuration) || !Number.isFinite(videoDuration) || Math.abs(audioDuration - videoDuration) > 0.25) {
+    if (!Number.isFinite(audioDuration) || !Number.isFinite(videoDuration) || Math.abs(audioDuration - videoDuration) >= 0.1) {
       throw new Error('The encoded video and narration durations did not match.');
     }
   }

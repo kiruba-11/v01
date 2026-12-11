@@ -113,6 +113,42 @@ The preview clips ship with the frontend. Rebuild them from the current renderer
 - Reviewed the character scale, setting changes, and composited depth in [How to Make Viral 3D Stickman Videos](https://www.youtube.com/watch?v=00mLuVZ5w4s).
 - Reviewed the high-contrast character examples and the visual workflow breakdown in [How to Create Stickman Animation with AI](https://www.youtube.com/watch?v=QQVmuuSqv18).
 
+### Video narration with Kokoro ONNX
+
+Video Overview defaults to a single Kokoro narrator. Use **Include narration** in the video configuration to opt out for an individual export. Audio Overview still uses the speech provider configured in Settings. Install Python 3.12, plus FFmpeg with H.264, AAC, and the `loudnorm` filter.
+
+From the repository root, install the tested `kokoro-onnx` release and download the official weights:
+
+```sh
+mkdir -p kokoro-models
+python3.12 -m venv kokoro-models/.venv
+kokoro-models/.venv/bin/python -m pip install 'kokoro-onnx==0.6.1'
+kokoro_release=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1
+curl -fL "$kokoro_release/kokoro-v1.0.onnx" -o kokoro-models/kokoro-v1.0.onnx
+curl -fL "$kokoro_release/voices-v1.0.bin" -o kokoro-models/voices-v1.0.bin
+```
+
+Add these values to the root `.env.local` with the actual absolute paths on the backend host, then restart the backend.
+
+```dotenv
+STUDIO_KOKORO_PYTHON=/absolute/path/to/kokoro-models/.venv/bin/python
+STUDIO_KOKORO_MODEL_PATH=/absolute/path/to/kokoro-models/kokoro-v1.0.onnx
+STUDIO_KOKORO_VOICES_PATH=/absolute/path/to/kokoro-models/voices-v1.0.bin
+STUDIO_KOKORO_VOICE=af_sarah
+STUDIO_KOKORO_LANG=en-us
+STUDIO_KOKORO_SPEED=1.0
+```
+
+Match the Kokoro voice and phonemizer language to the video script. Speed accepts 0.5–2.0. The planned length is a target. Actual scene lengths follow the generated audio, with a one-second minimum and frame-aligned padding. Sentence timing comes from PCM sample counts. Long sentences use estimated caption timing at punctuation boundaries. An unusually long clause may use smaller text to fit two lines.
+
+The [official Kokoro ONNX README](https://github.com/thewh1teagle/kokoro-onnx#readme) links model and voice downloads. The Python package is MIT, the model is Apache 2.0, and the default phonemizer uses GPL-licensed eSpeak NG. Review the eSpeak NG license before commercial distribution.
+
+Run the focused tests with the same environment loaded. The model-backed render is skipped when model configuration is absent.
+
+```sh
+node --env-file=.env.local node_modules/vitest/vitest.mjs run --root packages/backend src/services/studioKokoro.test.ts
+```
+
 ### Local speech with Piper
 
 Install [Piper](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/API_HTTP.md) and start its HTTP server. These two English voices support single narration and two-person dialogue. The Piper server keeps loaded models available for subsequent speech requests.

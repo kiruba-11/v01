@@ -52,6 +52,7 @@ class NarratorTest(unittest.TestCase):
             narrator.render(["First. Second. Third."], audio)
             self.assertEqual(len(backend.calls), 3)
             self.assertEqual(backend.calls[0], ("First.", "af_sarah", 1, "en-us"))
+            self.assertIsInstance(backend.calls[0][2], float)
             with self.assertRaisesRegex(ValueError, "between"):
                 Narrator(model, voices, "af_sarah", 2.1, "en-us", folder / "cache", backend=backend)
             with self.assertRaisesRegex(ValueError, "model file"):

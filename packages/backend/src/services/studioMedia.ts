@@ -10,6 +10,7 @@ import { planVideoStoryboard, selectVideoStyle } from './studioStoryboard.js';
 import { estimateNarrationSeconds, prepareVideoNarration, savedLesson, videoNarrationDigest } from './studioVideoNarration.js';
 import { validateStudioMedia, renderingTools, studioRoot } from './studioProcess.js';
 import { exportSlides } from './studioSlides.js';
+import { kokoroConfiguration } from './studioKokoro.js';
 import { renderVideo } from './studioVideo.js';
 import { resolveVideoRequest, type Evidence, type MediaRequest, type Scene, type Slide, type StudioMedia } from './studioMediaTypes.js';
 
@@ -20,15 +21,16 @@ export const studioDirectory = (id: string) => path.join(studioRoot(), id);
 
 export function studioMediaCapabilities(provider?: SpeechProvider) {
   const speech = speechCapabilities(provider), tools = renderingTools();
+  const kokoro = kokoroConfiguration();
   const unavailable = provider || process.env.STUDIO_TTS_PROVIDER
     ? 'The selected speech provider is unavailable. Open Settings → Text-to-speech and check the server configuration.'
     : 'Set up local Piper or another speech provider in Settings → Text-to-speech.';
   return {
     provider: speech?.provider ?? null, voices: speech?.voices ?? [], defaultVoice: speech?.defaultVoice,
-    audio: !!speech && tools.audio, video: !!speech && tools.video,
+    audio: !!speech && tools.audio, video: !!kokoro && tools.video,
     silentVideo: tools.video,
     audioReason: !speech ? unavailable : !tools.audio ? 'Install FFmpeg with MP3 encoding and ffprobe on the server.' : '',
-    videoReason: !speech ? unavailable : !tools.video ? 'Install FFmpeg with H.264 encoding and ffprobe on the server.' : '',
+    videoReason: !kokoro ? 'Configure the Kokoro model, voices, voice and language on the server to narrate video.' : !tools.video ? 'Install FFmpeg with H.264 encoding and ffprobe on the server.' : '',
   };
 }
 
@@ -221,11 +223,10 @@ async function renderStudioJob(job: Job): Promise<boolean> {
       formats = ['pptx', 'pdf'];
     } else {
       const silent = request.type === 'video-overview' && request.narrationEnabled === false;
-      const provider = silent ? null : speechCapabilities(request.speechProvider);
+      const provider = request.type === 'audio-overview' ? speechCapabilities(request.speechProvider) : null;
       if (!scenes?.length) throw new Error('Generate a storyboard or narration before rendering.');
-      if (!provider && !silent) throw new Error('A configured speech provider is required. You can render video with narration turned off.');
       if (request.type === 'video-overview') {
-        await renderVideo(scenes, resolveVideoRequest(request, styleChoice?.style), provider, dir, cache, path.join(root, 'assets'), signal, progress);
+        await renderVideo(scenes, resolveVideoRequest(request, styleChoice?.style), !silent, dir, cache, path.join(root, 'assets'), signal, progress);
         formats = ['mp4'];
       } else if (provider) {
         const timeline: string[] = [];

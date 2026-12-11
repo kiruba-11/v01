@@ -47,7 +47,7 @@ class Narrator:
             raise ValueError("Kokoro requires a model file and a voices file.")
         if not math.isfinite(speed) or not 0.5 <= speed <= 2:
             raise ValueError("Kokoro speed must be between 0.5 and 2.")
-        self.voice, self.speed, self.lang = voice, speed, lang
+        self.voice, self.speed, self.lang = voice, float(speed), lang
         self.model_version = [
             file_digest(self.model_path), file_digest(self.voices_path),
             version("kokoro-onnx") if backend is None else "test",

@@ -58,7 +58,7 @@ async function checkAvailability(request: MediaRequest, task: StudioMedia['conte
     return tools.silentVideo ? '' : 'Install FFmpeg with H.264 and AAC support and ffprobe on the server.';
   }
   if (request.type === 'audio-overview' && !tools.audio) return tools.audioReason;
-  if (request.type === 'video-overview' && !tools.video) return tools.videoReason;
+  if (request.type === 'video-overview') return tools.videoReason;
   const available = tools.voices.filter(voice => !voice.language || voice.language === request.language);
   if (available.length < request.speakers) return 'This speech provider has too few voices for the selected language and speaker count. Change the voice provider or language in Studio Settings.';
   if (request.voices.length > request.speakers || new Set(request.voices).size !== request.voices.length ||
@@ -66,8 +66,7 @@ async function checkAvailability(request: MediaRequest, task: StudioMedia['conte
     return 'Choose a distinct supported voice for each speaker in the selected language.';
   }
   const speech = speechCapabilities(request.speechProvider);
-  if (speech?.provider === 'piper' && speech.endpoint && (request.type === 'audio-overview' || task === 'render' ||
-    (task === 'generate' && request.reviewStoryboard === false))) return checkPiperConnection(speech.endpoint);
+  if (speech?.provider === 'piper' && speech.endpoint) return checkPiperConnection(speech.endpoint);
   return '';
 }
 
@@ -158,7 +157,7 @@ function createOrPreview(preview: boolean) {
     if (request.type === 'video-overview' && request.sceneCount && request.sceneCount * 3 > request.duration) {
       res.status(400).json({ error: 'Allow at least three seconds for each scene.' }); return;
     }
-    if (request.type !== 'slide-deck' && !(request.type === 'video-overview' && !request.narrationEnabled) && !request.speechProvider) {
+    if (request.type === 'audio-overview' && !request.speechProvider) {
       request.speechProvider = speechCapabilities()?.provider;
     }
     const unavailable = await checkAvailability(request, 'generate');

@@ -38,7 +38,7 @@ for (const style of videoStyle.options) {
     const signal = AbortSignal.timeout(60000);
     const chart = { ...scene, title: 'Watering cycles by bed', labels: ['Herbs', 'Tomatoes', 'Greens'], values: [2, 5, 3], animation: 'chart' as const };
     if (style === 'infographic') chart.visual = 'Illustrative sample counts for three garden beds.';
-    await renderVideo([style === 'infographic' ? chart : scene], resolveVideoRequest(settings), null, work, work, work, signal, async () => {});
+    await renderVideo([style === 'infographic' ? chart : scene], resolveVideoRequest(settings), false, work, work, work, signal, async () => {});
     await ffmpeg(['-i', 'overview.mp4', '-vf', 'scale=480:-2,fps=18', '-an', '-c:v', 'libx264', '-crf', '30', '-threads', '2',
       '-movflags', '+faststart', path.join(output, style + '.mp4')], work, signal);
     await ffmpeg(['-ss', '1.75', '-i', 'overview.mp4', '-vf', 'scale=480:-2', '-frames:v', '1', '-q:v', '4',

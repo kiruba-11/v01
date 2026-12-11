@@ -5,7 +5,8 @@ import { setImmediate } from 'node:timers/promises';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ffmpegPath } from './studioProcess.js';
-import { concatMedia, ffmpeg, mediaDigest, mixNarration, renderSceneSpeech, type Cue, type SpeechConfig } from './studioAudio.js';
+import { concatMedia, ffmpeg, mediaDigest, mixNarration, type Cue } from './studioAudio.js';
+import { buildVideoCaptions, narrateVideo } from './studioKokoro.js';
 import { drawVideoFrame } from './studioVideoStyles.js';
 import { localNarrationIssues, savedLesson } from './studioVideoNarration.js';
 import type { Scene, ResolvedVideoRequest } from './studioMediaTypes.js';
@@ -51,7 +52,7 @@ async function encodeScene(file: string, scene: Scene, request: ResolvedVideoReq
   const writable = AbortSignal.any([stopped.signal, signal]);
   encoder.stdin.on('error', () => {});
   try {
-    for (let frame = 0; frame < scene.duration * FPS; frame++) {
+    for (let frame = 0; frame < Math.ceil(scene.duration * FPS - 1e-8); frame++) {
       signal.throwIfAborted();
       if (encoder.stdin.destroyed) throw new Error(errors || 'The video encoder stopped while rendering.');
       drawVideoFrame(ctx, scene, request, frame / FPS, width, height, index, cues, image, incoming);
@@ -75,28 +76,27 @@ async function encodeScene(file: string, scene: Scene, request: ResolvedVideoReq
   if (code !== 0) throw new Error(errors || 'The video encoder failed.');
 }
 
-export async function renderVideo(scenes: Scene[], request: ResolvedVideoRequest, speech: SpeechConfig | null, dir: string,
+export async function renderVideo(scenes: Scene[], request: ResolvedVideoRequest, narration: boolean, dir: string,
   cache: string, assetDir: string, signal: AbortSignal, progress: (percent: number, label: string) => Promise<void>) {
-  if (speech && localNarrationIssues(scenes.map((scene, index) => savedLesson(scene, request, index)),
+  if (narration && localNarrationIssues(scenes.map((scene, index) => savedLesson(scene, request, index)),
     scenes.map((scene, index) => ({ number: index + 1, turns: scene.turns, references: [] })), request).length) {
     throw new Error('The voiceover requires a source-grounded script check before recording.');
   }
   const clips: string[] = [], tracks: string[] = [], starts: number[] = [];
+  if (narration) await progress(49, 'Synthesizing Kokoro narration');
+  const recording = narration ? await narrateVideo(scenes, dir, cache, signal) : undefined;
   let duration = 0;
-  for (const [index, scene] of scenes.entries()) {
+  for (const [index, planned] of scenes.entries()) {
     signal.throwIfAborted();
     const percent = 49 + Math.round(index / scenes.length * 40);
-    let cues: Cue[] = [];
-    if (speech) {
-      await progress(percent, `Synthesizing narration for scene ${index + 1} of ${scenes.length}`);
-      const voice = await renderSceneSpeech(scene, index, request, speech, dir, cache, signal);
-      tracks.push(voice.file);
-      cues = voice.cues;
-    }
+    const voice = recording?.[index];
+    const scene = voice ? { ...planned, duration: voice.duration } : planned;
+    const cues = voice ? buildVideoCaptions(voice.timeline) : [];
+    if (voice) tracks.push(`kokoro-${index}.wav`);
     starts.push(duration);
     duration += scene.duration;
     const incoming = scenes[index - 1]?.transition ?? 'match';
-    const key = mediaDigest(['video-v6', scene, request.style, request.characterStyle, request.seed, request.complexity, request.aspect, request.resolution,
+    const key = mediaDigest(['video-v7', scene, request.style, request.characterStyle, request.seed, request.complexity, request.aspect, request.resolution,
       request.animatedText, request.references, request.narrationEnabled, request.intensity, request.subtitles, request.subtitleStyle, request.accentColor, cues, index, incoming]);
     const clip = `scene-${index}.mp4`, rendered = path.join(dir, clip), cached = path.join(cache, key + '.mp4');
     try {
@@ -125,5 +125,5 @@ export async function renderVideo(scenes: Scene[], request: ResolvedVideoRequest
   } else await concatMedia(tracks, 'timeline.txt', 'timeline.wav', dir, signal);
   await mixNarration('timeline.wav', 'mixed.wav', { music: request.music, effects: request.effects, starts, duration }, dir, signal);
   await ffmpeg(['-i', 'visuals.mp4', '-i', 'mixed.wav', '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
-    '-c:a', 'aac', '-b:a', '128k', '-t', String(duration), '-movflags', '+faststart', 'overview.mp4'], dir, signal);
+    '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k', '-t', String(duration), '-movflags', '+faststart', 'overview.mp4'], dir, signal);
 }
