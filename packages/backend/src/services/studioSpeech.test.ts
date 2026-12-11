@@ -2,10 +2,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { speechCapabilities, writeSpeech } from './speechProviders.js';
+import { checkPiperConnection, speechCapabilities, writeSpeech } from './speechProviders.js';
 import { concatMedia, mixNarration, renderSceneSpeech } from './studioAudio.js';
 import { planNarration } from './studioPlanning.js';
-import { probeMedia, renderingTools } from './studioProcess.js';
+import { renderingTools, validateStudioMedia } from './studioProcess.js';
 import { mediaRequest } from './studioMediaTypes.js';
 
 const chat = vi.hoisted(() => vi.fn());
@@ -104,8 +104,27 @@ it.skipIf(!renderingTools().audio)('renders mock speech, keeps a pause between s
   for (const format of ['mp3', 'wav']) {
     const file = 'overview.' + format;
     await mixNarration('joined.wav', file, { music: true, normalize: true }, directory, signal);
-    const media = await probeMedia(path.join(directory, file), signal);
+    const media = await validateStudioMedia(path.join(directory, file), format as 'mp3' | 'wav', true, signal);
     expect(media.duration).toBeGreaterThan(2.4);
     expect(media.streams[0].codec_type).toBe('audio');
   }
+});
+
+it('reports an unreachable Piper server before rendering', async () => {
+  const fetch = vi.fn().mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce(new Response(null));
+  vi.stubGlobal('fetch', fetch);
+  const endpoint = 'http://localhost:5098';
+  await expect(checkPiperConnection(endpoint)).resolves.toContain('Start the Piper HTTP server');
+  await expect(checkPiperConnection(endpoint)).resolves.toBe('');
+  expect(fetch).toHaveBeenCalledWith(endpoint + '/health', expect.objectContaining({ redirect: 'error' }));
+});
+
+it.skipIf(!renderingTools().audio)('rejects audio in the wrong container and empty output', async () => {
+  const valid = path.join(directory, 'wrong.mp3');
+  await fs.writeFile(valid, new Uint8Array(await wave().arrayBuffer()));
+  const signal = new AbortController().signal;
+  await expect(validateStudioMedia(valid, 'mp3', true, signal)).rejects.toThrow('expected playable streams');
+  const empty = path.join(directory, 'empty.mp3');
+  await fs.writeFile(empty, '');
+  await expect(validateStudioMedia(empty, 'mp3', true, signal)).rejects.toThrow();
 });

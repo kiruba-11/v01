@@ -299,6 +299,8 @@ function Config({ type, open, notebookId, sourceIds, language, preferredVoice, c
 function MediaPlayer({ notebookId, item }: { notebookId: string; item: MediaArtifact }) {
   const player = useRef<HTMLAudioElement>(null);
   const [speed, setSpeed] = useState('1');
+  const [failedPlayback, setFailedPlayback] = useState<string>();
+  const [playbackAttempt, setPlaybackAttempt] = useState(0);
   const access = useQuery({
     queryKey: ['studio-media-ticket', notebookId, item.id, item.output?.run],
     enabled: Boolean(item.output),
@@ -309,9 +311,16 @@ function MediaPlayer({ notebookId, item }: { notebookId: string; item: MediaArti
   if (access.isError) return <p className="work-error" role="alert">The media file could not be opened.</p>;
   if (!access.data) return <p className="work-muted">Opening media files…</p>;
   const media = (format: string) => '/api' + pathFor(notebookId) + '/' + item.id + '/file/' + format + '?ticket=' + encodeURIComponent(access.data.ticket);
+  const playbackKey = item.output.run + ':' + playbackAttempt;
+  const playbackFailed = failedPlayback === playbackKey;
   return <div className="studio-media-player">
+    {playbackFailed && <p className="work-error" role="alert">
+      The media player could not load this output. <button type="button" className="work-button" onClick={() => {
+        void access.refetch().then(result => { if (result.isSuccess) setPlaybackAttempt(value => value + 1); });
+      }}>Retry playback</button>
+    </p>}
     {item.type === 'audio-overview' && <>
-      <audio ref={player} src={media(item.output.formats[0])} controls aria-label="Audio overview player"
+      <audio key={playbackKey} ref={player} onError={() => setFailedPlayback(playbackKey)} src={media(item.output.formats[0])} controls aria-label="Audio overview player"
         preload="metadata" onLoadedMetadata={event => { event.currentTarget.playbackRate = Number(speed); }} />
       <Select label="Playback speed" value={speed} choices={['0.75', '1', '1.25', '1.5', '2'].map(value => ({ value, label: value + '×' }))}
         onChange={value => { setSpeed(value); if (player.current) player.current.playbackRate = Number(value); }} />
@@ -319,7 +328,7 @@ function MediaPlayer({ notebookId, item }: { notebookId: string; item: MediaArti
         item.request.speakers && (item.request.speakers === 1 ? 'Single narrator' : item.request.speakers + ' speakers'),
         titleCase(item.request.style.replace(/-/g, ' ')), item.request.language].filter(Boolean).join(' · ')}</p>
     </>}
-    {item.type === 'video-overview' && <video controls src={media('mp4')} aria-label="Video overview player" preload="metadata" />}
+    {item.type === 'video-overview' && <video key={playbackKey} onError={() => setFailedPlayback(playbackKey)} controls src={media('mp4')} aria-label="Video overview player" preload="metadata" />}
     {item.output.duration !== undefined && <p className="work-muted">Duration {Math.floor(item.output.duration / 60)}:{String(Math.floor(item.output.duration % 60)).padStart(2, '0')}</p>}
     <div className="work-actions">{item.output.formats.map(format => <a key={format} className="work-button" href={media(format) + '&download=1'}>
       <Download size={15} /> Download {format.toUpperCase()}
@@ -574,7 +583,9 @@ export default function StudioMediaTool({ type, notebookId, sourceIds, language,
         {videoStyles.find(style => style.value === item.styleChoice?.style)?.label} · {item.styleChoice.reason}
       </p>}
       {item.request.seed !== undefined && <p className="work-muted">Generation seed {item.request.seed}</p>}
-      <p className="work-muted" role="status">{item.stage || titleCase(item.status)}</p>
+      <p className="work-muted" role="status">{item.stage || (busy
+        ? type === 'audio-overview' ? 'Preparing your audio overview…' : type === 'video-overview' ? 'Preparing your video overview…' : 'Preparing your slides…'
+        : titleCase(item.status))}</p>
       {busy && <><progress max={100} value={item.progress ?? 0} aria-label="Studio job progress" />
         <button type="button" className="work-button" disabled={control.isPending} onClick={() => control.mutate('cancel')}>Cancel generation</button></>}
       {item.error && <p className="work-error" role="alert">{item.error}</p>}

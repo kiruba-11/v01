@@ -35,6 +35,8 @@ async function encodeScene(file: string, scene: Scene, request: ResolvedVideoReq
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext('2d');
   const image = await sceneImage(scene, assetDir);
+  const deadline = AbortSignal.timeout(180_000);
+  signal = AbortSignal.any([signal, deadline]);
   const encoder = spawn(ffmpegPath(), [
     '-y', '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pixel_format', 'rgba',
     '-video_size', `${width}x${height}`, '-framerate', String(FPS), '-i', 'pipe:0',
@@ -105,6 +107,7 @@ export async function renderVideo(scenes: Scene[], request: ResolvedVideoRequest
       try { await encodeScene(rendered, scene, request, index, cues, incoming, assetDir, signal); }
       catch (error) {
         signal.throwIfAborted();
+        if (error instanceof Error && error.name === 'TimeoutError') throw new Error(`Rendering scene ${index + 1} timed out.`);
         throw Object.assign(new Error(`Scene ${index + 1} could not render. Review or regenerate “${scene.title}” and retry.`), { cause: error });
       }
       await fs.copyFile(rendered, cached);

@@ -8,7 +8,7 @@ import { concatMedia, mediaDigest, mixNarration, renderSceneSpeech } from './stu
 import { planNarration, planSlides, studioEvidence } from './studioPlanning.js';
 import { planVideoStoryboard, selectVideoStyle } from './studioStoryboard.js';
 import { estimateNarrationSeconds, prepareVideoNarration, savedLesson, videoNarrationDigest } from './studioVideoNarration.js';
-import { probeMedia, renderingTools, studioRoot } from './studioProcess.js';
+import { validateStudioMedia, renderingTools, studioRoot } from './studioProcess.js';
 import { exportSlides } from './studioSlides.js';
 import { renderVideo } from './studioVideo.js';
 import { resolveVideoRequest, type Evidence, type MediaRequest, type Scene, type Slide, type StudioMedia } from './studioMediaTypes.js';
@@ -71,16 +71,34 @@ function mergeSources(existing: StudioMedia['content']['sources'], evidence: Evi
   return { sources, map: (refs: number[]) => [...new Set(refs.map(ref => mapping[ref - 1]).filter(Boolean))], mapping };
 }
 
-export async function processStudioJob(job: Job): Promise<boolean> {
+export async function processStudioJob(job: Job): Promise<boolean | undefined> {
+  const client = await getPool().connect();
+  try {
+    const { rows: [row] } = await client.query<{ acquired: boolean }>(
+      'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS acquired',
+      ['studio-render:' + String(job.data.sourceId)],
+    );
+    if (!row.acquired) return;
+    return await renderStudioJob(job);
+  } finally {
+    // Closing this session releases the lock even if the worker could not write a terminal state.
+    client.release(true);
+  }
+}
+
+async function renderStudioJob(job: Job): Promise<boolean> {
   const { sourceId: id, notebookId, userId, url: run } = job.data;
   const pool = getPool();
   const row = await loadStudioArtifact(notebookId, userId, id);
-  if (!row || row.content.run !== run || !['pending', 'processing'].includes(row.status)) return false;
+  if (!row || row.content.run !== run) return false;
+  if (row.status === 'completed' || row.status === 'draft') return true;
+  if (row.status !== 'pending' && row.status !== 'processing') return false;
   const request = row.content.request;
   const abort = new AbortController();
   const { signal } = abort;
   activeRuns.set(run, abort);
   let polling = false;
+  let currentStage = 'Starting Studio job';
   const watch = setInterval(async () => {
     if (polling) return;
     polling = true;
@@ -98,6 +116,7 @@ export async function processStudioJob(job: Job): Promise<boolean> {
 
   async function progress(percent: number, stage: string) {
     signal.throwIfAborted();
+    currentStage = stage;
     const updated = await pool.query(`UPDATE artifacts SET status = 'processing', updated_at = NOW(),
       content = content || jsonb_build_object('progress', $3::int, 'stage', $4::text)
       WHERE id = $1 AND content->>'run' = $2 AND status IN ('pending','processing') AND deleted_at IS NULL`,
@@ -121,7 +140,7 @@ export async function processStudioJob(job: Job): Promise<boolean> {
     signal.throwIfAborted();
     const finished = await pool.query(`UPDATE artifacts SET status = $3, content = content || $4::jsonb, updated_at = NOW()
       WHERE id = $1 AND content->>'run' = $2 AND status = 'processing' AND deleted_at IS NULL`,
-    [id, run, status, JSON.stringify({ ...result, progress: 100, stage: status === 'draft' ? 'Storyboard ready for review' : 'Files ready', error: null })]);
+    [id, run, status, JSON.stringify({ ...result, progress: status === 'completed' ? 100 : 45, stage: status === 'draft' ? 'Storyboard ready for review' : 'Files ready', error: null })]);
     return Boolean(finished.rowCount);
   }
 
@@ -221,15 +240,12 @@ export async function processStudioJob(job: Job): Promise<boolean> {
         formats = [request.format];
       } else throw new Error('Configure a speech provider to generate an audio overview.');
       await progress(97, 'Finalizing and verifying media');
-      const media = await probeMedia(path.join(dir, 'overview.' + formats[0]), signal);
-      const hasAudio = media.streams.some(stream => stream.codec_type === 'audio');
-      const hasVideo = media.streams.some(stream => stream.codec_type === 'video');
-      if (!(media.duration > 0 && (silent && !request.music && !(request.type === 'video-overview' && request.effects) || hasAudio)
-        && (request.type !== 'video-overview' || hasVideo))) {
-        throw new Error('The encoded file did not contain the expected media streams.');
-      }
+      const format = request.type === 'video-overview' ? 'mp4' : request.format;
+      const audioRequired = !silent || request.music || (request.type === 'video-overview' && request.effects);
+      const media = await validateStudioMedia(path.join(dir, 'overview.' + format), format, Boolean(audioRequired), signal);
       duration = media.duration;
     }
+    await progress(99, 'Saving validated Studio output');
     const fileRoot = path.join(root, 'files');
     const outputId = randomUUID();
     const files = path.join(fileRoot, outputId);
@@ -254,8 +270,8 @@ export async function processStudioJob(job: Job): Promise<boolean> {
     const raw = error instanceof Error ? error.message : 'Media rendering failed.';
     const message = /ENOSPC|No space left on device/i.test(raw) ? 'Studio storage is full. Free space on the server and retry.' : raw;
     await pool.query(`UPDATE artifacts SET status = 'failed', updated_at = NOW(),
-      content = content || jsonb_build_object('error', $3::text, 'stage', 'Failed')
-      WHERE id = $1 AND content->>'run' = $2 AND status IN ('pending','processing')`, [id, run, message.slice(0, 350)]);
+      content = content || jsonb_build_object('error', $3::text, 'stage', $4::text)
+      WHERE id = $1 AND content->>'run' = $2 AND status IN ('pending','processing')`, [id, run, message.slice(0, 350), 'Failed during: ' + currentStage]);
     throw error;
   } finally {
     clearInterval(watch);

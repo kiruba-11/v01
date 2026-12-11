@@ -127,7 +127,7 @@ python3 -m venv "$tts_dir/venv"
   --model en_US-lessac-medium --data-dir "$tts_dir/voices"
 ```
 
-Add the following to the server’s `.env.local` and restart the backend. Run the Piper command in a separate terminal or service.
+Add the following to the repository-root `.env.local` and restart the backend. The backend loads the first existing file in this order: root `.env.local`, root `.env`, backend `.env.local`, backend `.env`. Deployment environment variables take precedence. Run the Piper command in a separate terminal or service.
 
 ```dotenv
 STUDIO_TTS_PROVIDER=piper

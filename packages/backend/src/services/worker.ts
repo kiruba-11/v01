@@ -94,12 +94,15 @@ async function processJob(job: any) {
       case 'process_youtube':
         await processYouTubeJob(job);
         break;
-      case 'studio_media':
-        if (!await processStudioJob(job)) {
+      case 'studio_media': {
+        const completed = await processStudioJob(job);
+        if (completed === undefined) return;
+        if (!completed) {
           if ((await getJob(job.id))?.status !== 'cancelled') await cancelJob(job.id);
           return;
         }
         break;
+      }
       case 'generate_audio':
         await processAudioJob(job.data.sourceId);
         break;

@@ -78,7 +78,7 @@ async function speechResponse(url: string, body: object, auth: Record<string, st
       signal?.throwIfAborted();
       if (stop.aborted) throw new Error('Speech generation timed out. Retry or check the speech server.');
       if (error instanceof SpeechRequestError && !error.retryable) throw error;
-      if (attempt >= 1) throw error instanceof SpeechRequestError ? error : new Error('Cannot reach the speech provider. Check that its service is running and the server URL is correct.');
+      if (attempt >= 1) throw error instanceof SpeechRequestError ? error : new Error('Cannot reach the speech provider. Confirm the selected TTS service is running and check its backend URL.');
       await setTimeout(400, undefined, { signal: stop });
     }
   }
@@ -178,6 +178,17 @@ export function speechCapabilities(selected?: SpeechProvider) {
     return { provider, voices, format, defaultVoice, model, endpoint };
   }
   return null;
+}
+
+export async function checkPiperConnection(baseUrl: string): Promise<string> {
+  try {
+    const response = await fetch(baseUrl + '/health', { signal: AbortSignal.timeout(2500), redirect: 'error' });
+    await response.body?.cancel();
+    if (!response.ok) return `Piper health check returned HTTP ${response.status}. Check that STUDIO_PIPER_BASE_URL points to the Piper HTTP server.`;
+    return '';
+  } catch {
+    return 'Cannot reach Piper. Start the Piper HTTP server and check STUDIO_PIPER_BASE_URL on the backend.';
+  }
 }
 
 export async function writeSpeech(file: string, input: SpeechInput & { provider: SpeechProvider }) {

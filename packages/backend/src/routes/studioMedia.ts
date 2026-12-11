@@ -14,7 +14,7 @@ import { validateAIConfig } from '../services/ai/config.js';
 import { cancelStudioRun, enqueueStudioRun, loadStudioArtifact, newMediaContent, newVideoSeed, studioColumns, studioDirectory, studioMediaCapabilities } from '../services/studioMedia.js';
 import { mediaRequest, resolveVideoRequest, sceneSchema, slideSchema, videoStyle, type MediaRequest, type StudioMedia } from '../services/studioMediaTypes.js';
 import { previewVideoScene } from '../services/studioVideo.js';
-import { isSpeechProvider, speechCapabilities, writeSpeech } from '../services/speechProviders.js';
+import { checkPiperConnection, isSpeechProvider, speechCapabilities, writeSpeech } from '../services/speechProviders.js';
 import { studioBriefSchema, hasStudioBrief } from '../services/studioCreativeBrief.js';
 import { directStudioCreation, resolveCreativeMedia, StudioClarification, StudioPreviewExpired } from '../services/studioCreativeDirector.js';
 import { studioEvidence } from '../services/studioPlanning.js';
@@ -50,7 +50,7 @@ async function find(req: Request, res: Response) {
   return artifact;
 }
 
-function checkAvailability(request: MediaRequest, task: StudioMedia['content']['task']) {
+async function checkAvailability(request: MediaRequest, task: StudioMedia['content']['task']) {
   if (task !== 'render' && !validateAIConfig('chat').valid) return 'Configure a chat provider to plan Studio content.';
   if (request.type === 'slide-deck') return '';
   const tools = studioMediaCapabilities(request.speechProvider);
@@ -65,6 +65,9 @@ function checkAvailability(request: MediaRequest, task: StudioMedia['content']['
       request.voices.some(voice => !available.some(item => item.id === voice))) {
     return 'Choose a distinct supported voice for each speaker in the selected language.';
   }
+  const speech = speechCapabilities(request.speechProvider);
+  if (speech?.provider === 'piper' && speech.endpoint && (request.type === 'audio-overview' || task === 'render' ||
+    (task === 'generate' && request.reviewStoryboard === false))) return checkPiperConnection(speech.endpoint);
   return '';
 }
 
@@ -158,7 +161,7 @@ function createOrPreview(preview: boolean) {
     if (request.type !== 'slide-deck' && !(request.type === 'video-overview' && !request.narrationEnabled) && !request.speechProvider) {
       request.speechProvider = speechCapabilities()?.provider;
     }
-    const unavailable = checkAvailability(request, 'generate');
+    const unavailable = await checkAvailability(request, 'generate');
     if (unavailable) { res.status(503).json({ error: unavailable }); return; }
     const content = newMediaContent(request);
     const client = await getPool().connect();
@@ -269,7 +272,7 @@ router.post('/:id/run', route(async (req, res) => {
       (task === 'render' && (request.type === 'slide-deck' ? !slides?.length : !scenes?.length))) {
     res.status(400).json({ error: 'Save or generate a draft before running this action.' }); return;
   }
-  const unavailable = checkAvailability(request, task);
+  const unavailable = await checkAvailability(request, task);
   if (unavailable) { res.status(503).json({ error: unavailable }); return; }
   const variation = request.type === 'video-overview' && requested.data.task === 'generate';
   const next = { run: randomUUID(), queueId: null, task, index: index ?? null, stage: 'Queued', progress: 0, error: null,
