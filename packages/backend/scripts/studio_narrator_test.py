@@ -41,9 +41,9 @@ class NarratorTest(unittest.TestCase):
             audio = folder / "out.wav"
             result = narrator.render(["First. Second. Third."], audio)
             self.assertEqual(result["timeline"], [
-                {"text": "First.", "start": 0, "end": 0.25},
-                {"text": "Second.", "start": 0.5, "end": 0.75},
-                {"text": "Third.", "start": 1, "end": 1.25},
+                {"text": "First.", "start": 0, "end": 0.25, "speaker": 0},
+                {"text": "Second.", "start": 0.5, "end": 0.75, "speaker": 0},
+                {"text": "Third.", "start": 1, "end": 1.25, "speaker": 0},
             ])
             with wave.open(str(audio), "rb") as wav:
                 self.assertEqual((wav.getframerate(), wav.getnchannels(), wav.getnframes()), (24_000, 1, 30_000))
@@ -53,6 +53,14 @@ class NarratorTest(unittest.TestCase):
             self.assertEqual(len(backend.calls), 3)
             self.assertEqual(backend.calls[0], ("First.", "af_sarah", 1, "en-us"))
             self.assertIsInstance(backend.calls[0][2], float)
+            dialogue = narrator.render(
+                [{"text": "First.", "speaker": 0}, {"text": "First.", "speaker": 1}], audio,
+                voices=["af_sarah", "am_adam"], envelope=True,
+            )
+            self.assertEqual(backend.calls[-1][1], "am_adam")
+            self.assertEqual(dialogue["timeline"][1]["speaker"], 1)
+            self.assertGreater(dialogue["rms"][0], 0)
+            self.assertEqual(dialogue["rms"][7], 0)
             with self.assertRaisesRegex(ValueError, "between"):
                 Narrator(model, voices, "af_sarah", 2.1, "en-us", folder / "cache", backend=backend)
             with self.assertRaisesRegex(ValueError, "model file"):

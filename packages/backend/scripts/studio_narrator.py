@@ -57,8 +57,9 @@ class Narrator:
         self.cache = Path(cache)
         self.cache.mkdir(parents=True, exist_ok=True)
 
-    def sentence(self, text):
-        key = cache_key(text, self.voice, self.speed, self.lang, self.model_version)
+    def sentence(self, text, voice=None):
+        voice = voice or self.voice
+        key = cache_key(text, voice, self.speed, self.lang, self.model_version)
         cached = self.cache / (key + ".pcm")
         try:
             pcm = cached.read_bytes()
@@ -69,7 +70,7 @@ class Narrator:
         if self.backend is None:
             from kokoro_onnx import Kokoro
             self.backend = Kokoro(str(self.model_path), str(self.voices_path))
-        samples, rate = self.backend.create(text, voice=self.voice, speed=self.speed, lang=self.lang)
+        samples, rate = self.backend.create(text, voice=voice, speed=self.speed, lang=self.lang)
         if rate != RATE or len(samples) == 0:
             raise ValueError("Kokoro must return nonempty 24 kHz audio.")
         peak = float(max(abs(sample) for sample in samples))
@@ -89,33 +90,55 @@ class Narrator:
                 temporary.unlink(missing_ok=True)
         return data
 
-    def render(self, texts, output, trailing_pause=False):
-        sentences = [sentence for text in texts for sentence in self.splitter(text)]
+    def render(self, texts, output, trailing_pause=False, voices=(), envelope=False, fps=24):
+        sentences = []
+        for entry in texts:
+            text, speaker = (entry, 0) if isinstance(entry, str) else (entry["text"], entry["speaker"])
+            sentences.extend((sentence, speaker) for sentence in self.splitter(text))
+        pcm_scene = bytearray()
         timeline = []
         offset = 0
         with wave.open(str(output), "wb") as wav:
             wav.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
-            for index, sentence in enumerate(sentences):
+            for index, (sentence, speaker) in enumerate(sentences):
                 if index:
                     wav.writeframesraw(bytes(PAUSE * 2))
                     offset += PAUSE
-                pcm = self.sentence(sentence)
+                    if envelope:
+                        pcm_scene.extend(bytes(PAUSE * 2))
+                pcm = self.sentence(sentence, voices[speaker] if speaker < len(voices) else None)
+                if envelope:
+                    pcm_scene.extend(pcm)
                 start = offset
                 offset += len(pcm) // 2
                 wav.writeframesraw(pcm)
-                timeline.append({"text": sentence, "start": start / RATE, "end": offset / RATE})
-            # Keep the scene at least one second long and align its audio to a 24 fps frame.
-            frame = RATE // 24
+                timeline.append({"text": sentence, "start": start / RATE, "end": offset / RATE, "speaker": speaker})
+            # Pad speech to an exact frame boundary at the configured output frame rate.
+            if fps < 1 or RATE % fps:
+                raise ValueError("The output frame rate must divide the narration sample rate.")
+            frame = RATE // fps
             padded = max(RATE, math.ceil((offset + (PAUSE if trailing_pause and sentences else 0)) / frame) * frame)
             wav.writeframesraw(bytes((padded - offset) * 2))
-        return {"duration": padded / RATE, "timeline": timeline}
+        result = {"duration": padded / RATE, "timeline": timeline}
+        if envelope:
+            frame = RATE // 24  # Character mouth movement samples at a fixed 24 Hz.
+            samples = array("h")
+            samples.frombytes(pcm_scene)
+            if sys.byteorder != "little":
+                samples.byteswap()
+            result["rms"] = [
+                round(math.sqrt(sum(sample * sample for sample in samples[start:start + frame]) / frame) / 32768, 4)
+                for start in range(0, len(samples), frame)
+            ]
+        return result
 
 
 def main():
     spec = json.load(sys.stdin)
     narrator = Narrator(**spec["config"])
     result = [
-        narrator.render(texts, f"kokoro-{index}.wav", trailing_pause=index < len(spec["scenes"]) - 1)
+        narrator.render(texts, f"kokoro-{index}.wav", trailing_pause=index < len(spec["scenes"]) - 1,
+                        voices=spec.get("speaker_voices", ()), envelope=spec.get("envelope", False), fps=spec.get("fps", 24))
         for index, texts in enumerate(spec["scenes"])
     ]
     Path("kokoro-timeline.json").write_text(json.dumps(result), encoding="utf-8")

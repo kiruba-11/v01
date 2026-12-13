@@ -13,5 +13,8 @@ src/**/*.test.ts
 !src/services/studioSlides.test.ts
 !src/services/studioSpeech.test.ts
 !src/services/studioStoryboard.test.ts
+!src/services/studioVideoVisuals.test.ts
+!src/services/studioStyleRegistry.test.ts
+!src/services/studioVideoRender.test.ts
 .env
 .env.local

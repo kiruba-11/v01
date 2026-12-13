@@ -1,0 +1,93 @@
+{
+  "motion": {
+    "bg": "#111528",
+    "ink": "#f6f2ff",
+    "accent": "#83f3ce",
+    "alt": "#b5a3fb",
+    "surface": "#262f4d"
+  },
+  "documentary": {
+    "bg": "#101c21",
+    "ink": "#fff7e6",
+    "accent": "#f4bf81",
+    "alt": "#a4c5b4",
+    "surface": "#293e43"
+  },
+  "infographic": {
+    "bg": "#edf6f4",
+    "ink": "#162f3d",
+    "accent": "#166968",
+    "alt": "#ab3f29",
+    "surface": "#fffefa"
+  },
+  "illustrated": {
+    "bg": "#cee2f2",
+    "ink": "#253249",
+    "accent": "#a33735",
+    "alt": "#275b65",
+    "surface": "#f9e6b9"
+  },
+  "whiteboard": {
+    "bg": "#fbf8ef",
+    "ink": "#24272e",
+    "accent": "#205c99",
+    "alt": "#a83d4b",
+    "surface": "#efe7d6"
+  },
+  "3d": {
+    "bg": "#0b1325",
+    "ink": "#edf5ff",
+    "accent": "#79c7ff",
+    "alt": "#ccb8ff",
+    "surface": "#213552"
+  },
+  "editorial": {
+    "bg": "#f0e3d0",
+    "ink": "#231a1f",
+    "accent": "#9d3e2a",
+    "alt": "#2a5046",
+    "surface": "#fffaed"
+  },
+  "reference": {
+    "bg": "#fff2de",
+    "ink": "#211a1e",
+    "accent": "#b43c21",
+    "alt": "#233e9d",
+    "surface": "#ffffff"
+  },
+  "stickman": {
+    "bg": "#faf2df",
+    "ink": "#292631",
+    "accent": "#a63931",
+    "alt": "#415e76",
+    "surface": "#fcf7ea"
+  },
+  "character": {
+    "bg": "#cce6dc",
+    "ink": "#24343c",
+    "accent": "#934644",
+    "alt": "#386477",
+    "surface": "#ffe5b4"
+  },
+  "whiteboard-story": {
+    "bg": "#f9f7f0",
+    "ink": "#32302b",
+    "accent": "#4964a0",
+    "alt": "#b04b32",
+    "surface": "#ffffff"
+  },
+  "cinematic": {
+    "bg": "#101426",
+    "ink": "#fff4db",
+    "accent": "#ecae6b",
+    "alt": "#8ecae7",
+    "surface": "#283d56"
+  },
+  "educational": {
+    "bg": "#e7f4fa",
+    "ink": "#183446",
+    "accent": "#106a74",
+    "alt": "#ae492f",
+    "surface": "#fbffff"
+  }
+}

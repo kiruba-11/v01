@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -23,7 +24,7 @@ function tempoFilters(rate: number) {
   return [...factors, Math.max(0.5, rate)].map(factor => 'atempo=' + factor.toFixed(5)).join(',');
 }
 
-export type Cue = { start: number; end: number; text: string };
+export type Cue = { start: number; end: number; text: string; words?: { text: string; start: number; end: number }[] };
 export type SpeechConfig = { provider: SpeechProvider; voices: { id: string; label: string; language?: string }[]; model?: string; endpoint?: string; defaultVoice?: string };
 
 export async function renderSceneSpeech(scene: Scene, index: number, request: NarrationRequest, speech: SpeechConfig,
@@ -123,4 +124,49 @@ export async function mixNarration(input: string, output: string, options: { mus
   args.push('-c:a', output.endsWith('.mp3') ? 'libmp3lame' : 'pcm_s16le');
   if (output.endsWith('.mp3')) args.push('-b:a', '128k');
   await ffmpeg([...args, output], dir, signal);
+}
+
+export function videoMusicPath() {
+  const configured = process.env.STUDIO_VIDEO_MUSIC_PATH?.trim();
+  if (!configured) return undefined;
+  const file = path.resolve(configured);
+  try { return statSync(file).isFile() ? file : undefined; } catch { return undefined; }
+}
+
+export async function mixVideoAudio(input: string, output: string, options: {
+  music?: string; transitions: number[]; duration: number; narration: boolean;
+}, dir: string, signal: AbortSignal) {
+  const { music, duration, narration, transitions } = options;
+  const args = ['-i', input];
+  const channels = music ? 'stereo' : 'mono';
+  const format = `aformat=sample_rates=48000:channel_layouts=${channels}`;
+  const filters = [`[0:a]${format},apad,atrim=duration=${duration}[base]`];
+  const mix = ['[base]'];
+  let index = 1;
+  if (music) {
+    args.push('-stream_loop', '-1', '-i', music);
+    const fade = Math.min(duration / 4, 0.7);
+    filters.push(`[${index++}:a]atrim=duration=${duration},loudnorm=I=-22:TP=-3:LRA=11,${format},` +
+      `afade=t=in:d=${fade},afade=t=out:st=${duration - fade}:d=${fade}[bed]`);
+    if (narration) {
+      filters.push('[base]asplit=2[speech][key]',
+        '[bed][key]sidechaincompress=threshold=0.025:ratio=8:attack=15:release=380[ducked]');
+      mix.splice(0, 1, '[speech]', '[ducked]');
+    } else mix.push('[bed]');
+  }
+  if (transitions.length) {
+    args.push('-f', 'lavfi', '-i', 'sine=frequency=580:sample_rate=48000:duration=0.18');
+    const names = transitions.map((_, cue) => `[tick${cue}]`);
+    const cues = transitions.length === 1 ? [`[${index}:a]`] : transitions.map((_, cue) => `[cue${cue}]`);
+    if (cues.length > 1) filters.push(`[${index}:a]asplit=${cues.length}${cues.join('')}`);
+    transitions.forEach((start, cue) => {
+      filters.push(`${cues[cue]}volume=0.20,afade=t=in:d=0.015,afade=t=out:st=0.04:d=0.14,` +
+        `adelay=${Math.round(start * 1000)},${format}${names[cue]}`);
+    });
+    mix.push(...names);
+  }
+  const summed = mix.length > 1 ? `amix=inputs=${mix.length}:duration=first:dropout_transition=0,volume=${mix.length}` : 'anull';
+  const master = narration ? ',loudnorm=I=-16:TP=-1.5:LRA=11' : '';
+  filters.push(`${mix.join('')}${summed}${master},${format},apad,atrim=duration=${duration}[mixed]`);
+  await ffmpeg([...args, '-filter_complex', filters.join(';'), '-map', '[mixed]', '-c:a', 'pcm_s24le', output], dir, signal);
 }

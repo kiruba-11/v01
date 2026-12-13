@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mediaRequest, resolveVideoRequest, type Scene, type VideoRequest, videoStyle } from './studioMediaTypes.js';
 import { planVideoStoryboard, selectVideoStyle, storyboardDurations } from './studioStoryboard.js';
-import { drawVideoFrame, revealTime } from './studioVideoStyles.js';
+import { drawVideoFrame, prepareVideoScene, revealTime } from './studioVideoStyles.js';
 import { activeCharacterBeat, characterIdentity, characterPose, defaultCharacterDirection } from './studioCharacters.js';
 import { localNarrationIssues, mentionsVideoProduction, prepareVideoNarration, savedLesson, videoNarrationDigest } from './studioVideoNarration.js';
 
@@ -18,7 +18,7 @@ const scene: Scene = {
   labels: ['Services', 'Pods'], animation: 'chart', values: [2, 6], transition: 'match', duration: 8, references: [1],
   turns: [{ speaker: 0, text: 'Two Services deliver traffic to six Pods.' }],
   direction: { composition: 'split', environment: 'grid', camera: 'track', headline: 'top', palette: 'warm', subject: 'Kubernetes routing',
-    objects: [{ label: 'Service', kind: 'network', reveal: 0, mention: 'Service' }, { label: 'Pod', kind: 'container', reveal: 0.65, mention: 'Pods' }] },
+    objects: [{ label: 'Service', icon_description: 'network', kind: 'network', reveal: 0, mention: 'Service' }, { label: 'Pod', icon_description: 'container', kind: 'container', reveal: 0.65, mention: 'Pods' }] },
 };
 const evidence = [{ sourceId: 'source1', name: 'Kubernetes lab.txt', text: 'There are 2 Services and 6 Pods.' }];
 
@@ -30,7 +30,9 @@ function request(style: VideoRequest['style'], seed = 42) {
 
 function frameHash(style: VideoRequest['style'], seed: number, time: number) {
   const canvas = createCanvas(360, 640);
-  drawVideoFrame(canvas.getContext('2d'), scene, request(style, seed), time, 360, 640);
+  const settings = request(style, seed);
+  drawVideoFrame(canvas.getContext('2d'), scene, settings, time, 360, 640, 0, [], undefined, 'match',
+    prepareVideoScene(scene, settings, 0, true));
   return createHash('sha256').update(canvas.toBuffer('image/png')).digest('hex');
 }
 
@@ -214,4 +216,13 @@ describe('creative direction', () => {
       duration: 120, sceneCount: 20, aspect: '9:16', subtitleStyle: 'minimal',
     });
   });
+});
+
+it('requires each infographic datum to match its named value in the voiceover', async () => {
+  const { chartMatchesNarration } = await import('./studioVideoScene.js');
+  const labels = ['Herbs', 'Tomatoes', 'Greens'];
+  const script = 'Herbs received two cycles. Tomatoes received 5 cycles. Greens received three cycles.';
+  expect(chartMatchesNarration(labels, [2, 5, 3], script)).toBe(true);
+  expect(chartMatchesNarration(labels, [5, 2, 3], script)).toBe(false);
+  expect(chartMatchesNarration(labels, [2, 5, 3], 'Tomatoes received five cycles.')).toBe(false);
 });

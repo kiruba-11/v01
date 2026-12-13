@@ -4,13 +4,14 @@ import path from 'node:path';
 import { getPool } from '../db/init.js';
 import { cancelJob, enqueueJob, updateJobProgress, type Job } from './jobQueue.js';
 import { speechCapabilities, type SpeechProvider } from './speechProviders.js';
-import { concatMedia, mediaDigest, mixNarration, renderSceneSpeech } from './studioAudio.js';
+import { concatMedia, mediaDigest, mixNarration, renderSceneSpeech, videoMusicPath } from './studioAudio.js';
 import { planNarration, planSlides, studioEvidence } from './studioPlanning.js';
 import { planVideoStoryboard, selectVideoStyle } from './studioStoryboard.js';
 import { estimateNarrationSeconds, prepareVideoNarration, savedLesson, videoNarrationDigest } from './studioVideoNarration.js';
 import { validateStudioMedia, renderingTools, studioRoot } from './studioProcess.js';
 import { exportSlides } from './studioSlides.js';
-import { kokoroConfiguration } from './studioKokoro.js';
+import { kokoroConfiguration, kokoroSpeakerVoices, kokoroVoiceOptions } from './studioKokoro.js';
+import { defaultVideoTheme, listVideoThemes } from './studioVideoThemes.js';
 import { renderVideo } from './studioVideo.js';
 import { resolveVideoRequest, type Evidence, type MediaRequest, type Scene, type Slide, type StudioMedia } from './studioMediaTypes.js';
 
@@ -28,7 +29,7 @@ export function studioMediaCapabilities(provider?: SpeechProvider) {
   return {
     provider: speech?.provider ?? null, voices: speech?.voices ?? [], defaultVoice: speech?.defaultVoice,
     audio: !!speech && tools.audio, video: !!kokoro && tools.video,
-    silentVideo: tools.video,
+    silentVideo: tools.video, videoMusic: Boolean(videoMusicPath()), kokoroVoices: kokoroVoiceOptions(kokoro), defaultKokoroVoice: kokoro?.voice, characterDialogue: Boolean(kokoro && kokoroSpeakerVoices().length === 2), videoThemes: listVideoThemes(), defaultVideoTheme: defaultVideoTheme(),
     audioReason: !speech ? unavailable : !tools.audio ? 'Install FFmpeg with MP3 encoding and ffprobe on the server.' : '',
     videoReason: !kokoro ? 'Configure the Kokoro model, voices, voice and language on the server to narrate video.' : !tools.video ? 'Install FFmpeg with H.264 encoding and ffprobe on the server.' : '',
   };
@@ -226,7 +227,7 @@ async function renderStudioJob(job: Job): Promise<boolean> {
       const provider = request.type === 'audio-overview' ? speechCapabilities(request.speechProvider) : null;
       if (!scenes?.length) throw new Error('Generate a storyboard or narration before rendering.');
       if (request.type === 'video-overview') {
-        await renderVideo(scenes, resolveVideoRequest(request, styleChoice?.style), !silent, dir, cache, path.join(root, 'assets'), signal, progress);
+        await renderVideo(scenes, resolveVideoRequest(request, styleChoice?.style), !silent, dir, cache, path.join(root, 'assets'), signal, progress, sources);
         formats = ['mp4'];
       } else if (provider) {
         const timeline: string[] = [];
@@ -242,7 +243,7 @@ async function renderStudioJob(job: Job): Promise<boolean> {
       } else throw new Error('Configure a speech provider to generate an audio overview.');
       await progress(97, 'Finalizing and verifying media');
       const format = request.type === 'video-overview' ? 'mp4' : request.format;
-      const audioRequired = !silent || request.music || (request.type === 'video-overview' && request.effects);
+      const audioRequired = !silent || request.music || (request.type === 'video-overview' && request.effects && (scenes.length > 1 || request.references && scenes.some(scene => scene.references.length)));
       const media = await validateStudioMedia(path.join(dir, 'overview.' + format), format, Boolean(audioRequired), signal);
       duration = media.duration;
     }

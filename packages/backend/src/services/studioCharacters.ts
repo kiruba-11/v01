@@ -1,24 +1,24 @@
+import { isAuditingVideoFrame, trackVideoElement } from './studioVideoLint.js';
 import type { CharacterDirection, ResolvedVideoRequest, Scene } from './studioMediaTypes.js';
+import { loadVideoTheme, type VideoTheme } from './studioVideoThemes.js';
 import { box, clamp, disk, ease, line, type Canvas } from './studioVisualAssets.js';
 
 type Beat = CharacterDirection['beats'][number];
 type Point = [number, number];
 type Pose = { head: Point; hip: Point; shoulder: Point; hands: [Point, Point]; elbows: [Point, Point]; toes: [Point, Point] };
-type Identity = { ink: string; limbs: string; outfit: string; skin: string; hair: string; accessory: string; role: CharacterDirection['role'] };
+type Identity = { ink: string; limbs: string; outfit: string; skin: string; hair: string; accessory: string;
+  head: string; shadow: string; weight: number; role: CharacterDirection['role'] };
 
-const wardrobes = [
-  { outfit: '#d76641', skin: '#f1bd8e', hair: '#412824', accessory: '#f5ce58' },
-  { outfit: '#427d83', skin: '#ad735c', hair: '#231d32', accessory: '#f19d74' },
-  { outfit: '#665abb', skin: '#e8a882', hair: '#392925', accessory: '#e3d764' },
-  { outfit: '#a33c68', skin: '#8e5e48', hair: '#211b25', accessory: '#a2d4da' },
-];
-
-export function characterIdentity(seed: number, role: CharacterDirection['role'], style: ResolvedVideoRequest['characterStyle']): Identity {
-  const base = (seed >>> 0) % wardrobes.length;
-  const palette = wardrobes[(base + (role === 'guide' ? 0 : 1)) % wardrobes.length];
-  const ink = style === 'ink' ? '#222c38' : '#29222b';
-  const colors = style === 'ink' ? { outfit: '#9da7ac', skin: '#fbf5e9', hair: ink, accessory: '#555f6b' } : palette;
-  return { ...colors, ink, limbs: style === 'color' ? colors.outfit : ink, role };
+export function characterIdentity(seed: number, role: CharacterDirection['role'], style: ResolvedVideoRequest['characterStyle'],
+  theme: VideoTheme = loadVideoTheme('notebook')): Identity {
+  const design = theme.character;
+  const variant = design.variant === 'scene' ? style : design.variant;
+  const base = (seed >>> 0) % design.wardrobe.length;
+  const palette = design.wardrobe[(base + (role === 'guide' ? 0 : 1)) % design.wardrobe.length];
+  const ink = variant === 'ink' ? design.inkVariant : design.ink;
+  const colors = variant === 'ink' ? { outfit: design.inkOutfit, skin: design.inkSkin, hair: ink, accessory: design.inkAccessory } : palette;
+  return { ...colors, ink, limbs: variant === 'color' ? colors.outfit : ink, role, head: design.head,
+    shadow: design.shadow, weight: theme.stroke.width };
 }
 
 export function defaultCharacterDirection(scene: Pick<Scene, 'animation' | 'direction' | 'title'>): CharacterDirection[] {
@@ -74,34 +74,56 @@ function limb(ctx: Canvas, start: Point, middle: Point, end: Point, color: strin
 }
 
 export function drawCharacter(ctx: Canvas, identity: Identity, rig: 'stickman' | 'character',
-  beat: Beat, x: number, floor: number, scale: number, face: number, time: number, phase: number) {
-  const pose = characterPose(beat.action, time, phase);
+  beat: Beat, x: number, floor: number, scale: number, face: number, time: number, phase: number,
+  performance: { previous?: Beat['action']; mouth?: number; prop?: boolean } = {}) {
+  const target = characterPose(beat.action, time, phase);
+  const previous = performance.previous ? characterPose(performance.previous, time, 1) : target;
+  const amount = ease(phase / 0.25);
+  const mix = (a: Point, b: Point): Point => [a[0] + (b[0] - a[0]) * amount, a[1] + (b[1] - a[1]) * amount];
+  const pose: Pose = {
+    head: mix(previous.head, target.head), hip: mix(previous.hip, target.hip), shoulder: mix(previous.shoulder, target.shoulder),
+    elbows: [mix(previous.elbows[0], target.elbows[0]), mix(previous.elbows[1], target.elbows[1])],
+    hands: [mix(previous.hands[0], target.hands[0]), mix(previous.hands[1], target.hands[1])],
+    toes: [mix(previous.toes[0], target.toes[0]), mix(previous.toes[1], target.toes[1])],
+  };
   const { head, hip, shoulder, elbows, hands, toes } = pose;
   const filled = rig === 'character';
-  const shadow = '#192632';
+  const weight = identity.weight;
   ctx.save(); ctx.translate(x, floor); ctx.scale(scale, scale);
-  ctx.globalAlpha = 0.16; ctx.fillStyle = shadow; ctx.beginPath(); ctx.ellipse(0, 1, 28, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 0.16; ctx.fillStyle = identity.shadow; ctx.beginPath(); ctx.ellipse(0, 1, 28, 6, 0, 0, Math.PI * 2); ctx.fill();
   ctx.globalAlpha = 1; ctx.scale(face, 1);
+  if (isAuditingVideoFrame(ctx)) {
+    const margin = filled ? 26 : 24;
+    const left = Math.min(head[0] - margin, ...hands.map(hand => hand[0] - 5), ...toes.map(toe => toe[0] - 2));
+    const right = Math.max(head[0] + margin, ...hands.map(hand => hand[0] + 5), ...toes.map(toe => toe[0] + 10));
+    const top = Math.min(head[1] - margin, ...hands.map(hand => hand[1] - 5));
+    const bottom = Math.max(...toes.map(toe => toe[1])) + 5;
+    trackVideoElement(ctx, 'character', identity.role, { x: left, y: top, w: right - left, h: bottom - top });
+  }
   toes.forEach((toe, index) => {
     const knee: Point = [(hip[0] + toe[0]) / 2 + (index ? 7 : -7), (hip[1] + toe[1]) / 2];
-    limb(ctx, hip, knee, toe, filled ? identity.ink : identity.limbs, filled ? 10 : 3.5);
-    line(ctx, toe[0] - 2, toe[1], toe[0] + 10, toe[1], identity.ink, filled ? 7 : 3);
+    limb(ctx, hip, knee, toe, filled ? identity.ink : identity.limbs, (filled ? 10 : 3.5) * weight);
+    line(ctx, toe[0] - 2, toe[1], toe[0] + 10, toe[1], identity.ink, (filled ? 7 : 3) * weight);
   });
   if (filled) {
     box(ctx, { x: shoulder[0] - 19, y: shoulder[1] - 3, w: 38, h: Math.max(39, hip[1] - shoulder[1] + 5) }, identity.outfit, 11);
     box(ctx, { x: shoulder[0] - 5, y: shoulder[1] + 7, w: 10, h: 12 }, identity.accessory, 3);
   } else {
-    line(ctx, ...shoulder, ...hip, identity.limbs, 4.4);
-    if (identity.role === 'guide') line(ctx, shoulder[0] - 10, shoulder[1] + 3, shoulder[0] + 10, shoulder[1] + 10, identity.accessory, 5);
+    line(ctx, ...shoulder, ...hip, identity.limbs, 4.4 * weight);
+    if (identity.role === 'guide') line(ctx, shoulder[0] - 10, shoulder[1] + 3, shoulder[0] + 10, shoulder[1] + 10, identity.accessory, 5 * weight);
   }
   hands.forEach((hand, index) => {
     const anchor: Point = [shoulder[0] + (filled ? (index === 0 ? -14 : 14) : 0), shoulder[1] + 4];
-    limb(ctx, anchor, elbows[index], hand, filled ? identity.outfit : identity.limbs, filled ? 8 : 3.5);
+    limb(ctx, anchor, elbows[index], hand, filled ? identity.outfit : identity.limbs, (filled ? 8 : 3.5) * weight);
     disk(ctx, ...hand, filled ? 5 : 3.2, filled ? identity.skin : identity.ink);
   });
+  if (performance.prop && beat.action === 'point') {
+    const [x, y] = hands[1];
+    line(ctx, x, y, x + 14, y - 12, identity.accessory, 3.2);
+  }
   const radius = filled ? 23 : 21;
   disk(ctx, ...head, radius + 2.5, identity.ink);
-  disk(ctx, ...head, radius, filled ? identity.skin : '#fcf7ea');
+  disk(ctx, ...head, radius, filled ? identity.skin : identity.head);
   if (filled) {
     ctx.fillStyle = identity.hair;
     ctx.beginPath(); ctx.arc(head[0] - 2, head[1] - 5, radius - 1, Math.PI, Math.PI * 2); ctx.fill();
@@ -110,20 +132,23 @@ export function drawCharacter(ctx: Canvas, identity: Identity, rig: 'stickman' |
   const blink = ((time + (identity.role === 'guide' ? 0.4 : 1.9)) % 3.5) < 0.13;
   const eyeY = head[1] + (filled ? 0 : -4);
   for (const eye of [-6, 8]) {
-    if (blink) line(ctx, head[0] + eye - 2, eyeY, head[0] + eye + 2, eyeY, identity.ink, 1.8);
+    if (blink) line(ctx, head[0] + eye - 2, eyeY, head[0] + eye + 2, eyeY, identity.ink, 1.8 * weight);
     else disk(ctx, head[0] + eye, eyeY, beat.expression === 'surprised' ? 3.3 : 2.25, identity.ink);
   }
-  ctx.strokeStyle = identity.ink; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  ctx.strokeStyle = identity.ink; ctx.lineWidth = 2 * weight; ctx.lineCap = 'round';
   ctx.beginPath();
   const mouthX = head[0] + 2, mouthY = head[1] + 8;
-  if (beat.expression === 'surprised') {
+  if (filled && (performance.mouth ?? 0) > 0.075) {
+    ctx.ellipse(mouthX, mouthY + 2, 5, 1 + 7 * performance.mouth!, 0, 0, Math.PI * 2);
+    ctx.fillStyle = identity.ink; ctx.fill();
+  } else if (beat.expression === 'surprised' && !filled) {
     ctx.ellipse(mouthX, mouthY + 2, 3.8, 5, 0, 0, Math.PI * 2);
   } else {
     ctx.moveTo(mouthX - 6, mouthY);
-    ctx.quadraticCurveTo(mouthX, mouthY + (beat.expression === 'happy' ? 11 : 3) + Math.sin(time * 13) * (beat.action === 'explain' ? 2.8 : 0), mouthX + 6, mouthY);
+    ctx.quadraticCurveTo(mouthX, mouthY + (beat.expression === 'happy' ? 11 : 3) , mouthX + 6, mouthY);
   }
   ctx.stroke();
-  if (beat.expression === 'curious') line(ctx, head[0] - 10, eyeY - 7, head[0] - 3, eyeY - 9, identity.ink, 1.8);
+  if (beat.expression === 'curious') line(ctx, head[0] - 10, eyeY - 7, head[0] - 3, eyeY - 9, identity.ink, 1.8 * weight);
   ctx.restore();
 }
 

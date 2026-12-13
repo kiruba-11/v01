@@ -1,3 +1,4 @@
+import { defaultVideoTheme, loadVideoTheme } from '../services/studioVideoThemes.js';
 import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
@@ -53,6 +54,10 @@ async function find(req: Request, res: Response) {
 async function checkAvailability(request: MediaRequest, task: StudioMedia['content']['task']) {
   if (task !== 'render' && !validateAIConfig('chat').valid) return 'Configure a chat provider to plan Studio content.';
   if (request.type === 'slide-deck') return '';
+  if (request.type === 'video-overview') {
+    try { loadVideoTheme(request.theme ?? defaultVideoTheme()); }
+    catch (error) { return error instanceof Error ? error.message : 'Could not load the video theme.'; }
+  }
   const tools = studioMediaCapabilities(request.speechProvider);
   if (request.type === 'video-overview' && request.narrationEnabled === false) {
     return tools.silentVideo ? '' : 'Install FFmpeg with H.264 and AAC support and ffprobe on the server.';

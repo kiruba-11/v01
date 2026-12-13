@@ -18,6 +18,7 @@
     "dev:backend": "npm run dev -w packages/backend",
     "dev:frontend": "npm run dev -w packages/frontend",
     "build": "npm run build --workspaces --if-present",
+    "render-contact-sheet": "node --import tsx packages/backend/scripts/render-contact-sheet.ts",
     "build:backend": "npm run build -w packages/backend",
     "build:frontend": "npm run build -w packages/frontend",
     "start": "npm run start -w packages/backend",

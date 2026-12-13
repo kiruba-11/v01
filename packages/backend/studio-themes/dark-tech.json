@@ -1,0 +1,104 @@
+{
+  "label": "Dark Tech",
+  "palette": {
+    "bg": "#0b1120",
+    "ink": "#e9f6ff",
+    "accent": "#52f5cd",
+    "alt": "#c9a8ff",
+    "surface": "#121e33"
+  },
+  "fonts": {
+    "title": "sans-serif",
+    "body": "sans-serif",
+    "mono": "monospace",
+    "caption": "sans-serif",
+    "titleSize": 55,
+    "bodyWeight": 700
+  },
+  "background": {
+    "pattern": "grid",
+    "grid": "#3b5577",
+    "spacing": 31,
+    "opacity": 0.22,
+    "moods": {
+      "warm": "#52f5cd",
+      "cool": "#c9a8ff",
+      "earth": "#52f5cd",
+      "mono": "#e9f6ff"
+    },
+    "spacingVariation": 0,
+    "dots": 9,
+    "detailedDots": 20
+  },
+  "stroke": {
+    "width": 0.86,
+    "cap": "round",
+    "join": "round",
+    "dash": [],
+    "iconWidth": 1.548,
+    "underline": "#52f5cd",
+    "underlineWidth": 2
+  },
+  "caption": {
+    "bg": "#0b1120",
+    "highContrastBg": "#000000",
+    "text": "#e9f6ff",
+    "highlight": "#52f5cd",
+    "fontSize": 22,
+    "radius": 40
+  },
+  "transition": {
+    "kind": "fade",
+    "seconds": 0.25,
+    "opacity": 0.68
+  },
+  "character": {
+    "variant": "scene",
+    "rig": "scene",
+    "ink": "#e9f6ff",
+    "inkVariant": "#e9f6ff",
+    "inkOutfit": "#121e33",
+    "inkSkin": "#121e33",
+    "inkAccessory": "#52f5cd",
+    "head": "#121e33",
+    "shadow": "#0b1120",
+    "wardrobe": [
+      {
+        "outfit": "#52f5cd",
+        "skin": "#121e33",
+        "hair": "#e9f6ff",
+        "accessory": "#c9a8ff"
+      },
+      {
+        "outfit": "#c9a8ff",
+        "skin": "#121e33",
+        "hair": "#e9f6ff",
+        "accessory": "#52f5cd"
+      }
+    ]
+  },
+  "scenery": {
+    "ruling": "grid",
+    "rule": "#3b557750",
+    "margin": "#3b557765",
+    "ground": "#e9f6ff",
+    "floor": "#c9a8ff",
+    "skyStart": "#121e33",
+    "skyEnd": "#0b1120",
+    "skyCloud": "#e9f6ff18",
+    "floorFill": "#121e33",
+    "paperShadow": "#0b1120",
+    "cinema": [
+      "#0b1120",
+      "#121e33",
+      "#0b1120"
+    ],
+    "terrain": [
+      "#c9a8ff38",
+      "#52f5cd40",
+      "#e9f6ff22"
+    ],
+    "spotlight": "#52f5cd",
+    "letterbox": "#0b1120"
+  }
+}

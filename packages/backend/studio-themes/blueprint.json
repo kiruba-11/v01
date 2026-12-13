@@ -1,0 +1,104 @@
+{
+  "label": "Blueprint",
+  "palette": {
+    "bg": "#091e40",
+    "ink": "#edf8ff",
+    "accent": "#88d5ff",
+    "alt": "#aabaff",
+    "surface": "#102950"
+  },
+  "fonts": {
+    "title": "monospace",
+    "body": "monospace",
+    "mono": "monospace",
+    "caption": "sans-serif",
+    "titleSize": 55,
+    "bodyWeight": 700
+  },
+  "background": {
+    "pattern": "grid",
+    "grid": "#4687bf",
+    "spacing": 31,
+    "opacity": 0.22,
+    "moods": {
+      "warm": "#88d5ff",
+      "cool": "#aabaff",
+      "earth": "#88d5ff",
+      "mono": "#edf8ff"
+    },
+    "spacingVariation": 0,
+    "dots": 9,
+    "detailedDots": 20
+  },
+  "stroke": {
+    "width": 0.9,
+    "cap": "round",
+    "join": "round",
+    "dash": [],
+    "iconWidth": 1.62,
+    "underline": "#88d5ff",
+    "underlineWidth": 2
+  },
+  "caption": {
+    "bg": "#091e40",
+    "highContrastBg": "#000000",
+    "text": "#edf8ff",
+    "highlight": "#88d5ff",
+    "fontSize": 22,
+    "radius": 40
+  },
+  "transition": {
+    "kind": "wipe",
+    "seconds": 0.25,
+    "opacity": 0.68
+  },
+  "character": {
+    "variant": "scene",
+    "rig": "scene",
+    "ink": "#edf8ff",
+    "inkVariant": "#edf8ff",
+    "inkOutfit": "#102950",
+    "inkSkin": "#102950",
+    "inkAccessory": "#88d5ff",
+    "head": "#102950",
+    "shadow": "#091e40",
+    "wardrobe": [
+      {
+        "outfit": "#88d5ff",
+        "skin": "#102950",
+        "hair": "#edf8ff",
+        "accessory": "#aabaff"
+      },
+      {
+        "outfit": "#aabaff",
+        "skin": "#102950",
+        "hair": "#edf8ff",
+        "accessory": "#88d5ff"
+      }
+    ]
+  },
+  "scenery": {
+    "ruling": "grid",
+    "rule": "#4687bf50",
+    "margin": "#4687bf65",
+    "ground": "#edf8ff",
+    "floor": "#aabaff",
+    "skyStart": "#102950",
+    "skyEnd": "#091e40",
+    "skyCloud": "#edf8ff18",
+    "floorFill": "#102950",
+    "paperShadow": "#091e40",
+    "cinema": [
+      "#091e40",
+      "#102950",
+      "#091e40"
+    ],
+    "terrain": [
+      "#aabaff38",
+      "#88d5ff40",
+      "#edf8ff22"
+    ],
+    "spotlight": "#88d5ff",
+    "letterbox": "#091e40"
+  }
+}

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { studioCreativeSchema } from './studioCreativeBrief.js';
+import { studioStyleIds, studioStyleRegistry } from './studioStyleRegistry.js';
+import { videoThemeName } from './studioVideoThemes.js';
 import { speechProviderIds } from './speechProviders.js';
 
 const text = (max: number) => z.string().trim().min(1).max(max);
@@ -15,8 +17,7 @@ const narration = {
   introOutro: z.boolean().default(true),
   references: z.boolean().default(true),
 };
-export const videoStyle = z.enum(['motion', 'documentary', 'infographic', 'illustrated', 'whiteboard', '3d', 'editorial', 'reference',
-  'stickman', 'character', 'whiteboard-story', 'cinematic', 'educational']);
+export const videoStyle = z.enum(studioStyleIds);
 export type VideoStyle = z.infer<typeof videoStyle>;
 export const videoStyleSelection = z.enum(['auto', ...videoStyle.options]);
 export const characterStyle = z.enum(['classic', 'color', 'ink']);
@@ -31,7 +32,7 @@ export const characterDirection = z.object({
   })).min(1).max(4),
 });
 export type CharacterDirection = z.infer<typeof characterDirection>;
-export function isCharacterVideo(style: VideoStyle | 'auto') { return style === 'stickman' || style === 'character'; }
+export function isCharacterVideo(style: VideoStyle | 'auto') { return style !== 'auto' && studioStyleRegistry[style].capabilities.supports_characters; }
 export const videoSeed = z.number().int().min(0).max(0xffffffff);
 export const visualSchema = z.object({
   renderStyle: videoStyle.optional(),
@@ -43,13 +44,15 @@ export const visualSchema = z.object({
   subject: text(72),
   objects: z.array(z.object({
     label: text(40),
+    icon_description: optionalText(100),
     kind: z.enum(['server', 'container', 'network', 'person', 'document', 'landmark', 'map', 'tool', 'data', 'idea',
       'water', 'cloud', 'sun', 'vapor']),
     reveal: z.number().min(0).max(0.92),
     mention: optionalText(45),
-  })).min(1).max(5),
+  })).min(1).max(6),
   characters: z.array(characterDirection).max(2).optional(),
 });
+export const videoFrameRates = [24, 25, 30, 48, 50, 60] as const;
 export const mediaRequest = z.discriminatedUnion('type', [
   z.object({ ...common, ...narration, type: z.literal('audio-overview'), duration: z.number().int().min(30).max(1800),
     format: z.enum(['mp3', 'wav']).default('mp3'),
@@ -64,13 +67,18 @@ export const mediaRequest = z.discriminatedUnion('type', [
     aspect: z.enum(['16:9', '4:3']).default('16:9'), slideFont: z.enum(['sans', 'serif', 'mono']).optional(),
     slideLayout: z.enum(['visual-right', 'visual-left']).optional(), accentColor: hex.optional(), slideBackground: hex.optional() }),
   z.object({ ...common, ...narration, type: z.literal('video-overview'), duration: z.number().int().min(15).max(600),
+    theme: videoThemeName.optional(), motion: z.enum(['off', 'subtle', 'expressive']).optional(), animateOnTwos: z.boolean().optional(),
     style: videoStyleSelection, aspect: z.enum(['16:9', '9:16', '1:1']),
     sceneCount: z.number().int().min(1).max(40).optional(), characterStyle: characterStyle.default('classic'),
     seed: videoSeed.optional(), complexity: z.enum(['simple', 'balanced', 'detailed']).default('balanced'),
     audience: z.enum(['beginner', 'general', 'advanced']).default('general'),
     narrationEnabled: z.boolean().default(true), reviewStoryboard: z.boolean().default(true),
     openingTitle: text(90).optional(), closingTitle: text(90).optional(),
-    resolution: z.enum(['720p', '1080p']).default('720p'), subtitles: z.boolean().default(true),
+    letterbox: z.boolean().optional(),
+    resolution: z.enum(['540p', '720p', '1080p']).default('1080p'),
+    fps: z.number().int().refine(value => videoFrameRates.some(rate => rate === value), 'Use 24, 25, 30, 48, 50, or 60 fps.').default(24),
+    crf: z.number().int().min(1).max(51).default(18),
+    kokoroVoice: text(50).optional(), subtitles: z.boolean().default(true),
     accentColor: hex.optional(), subtitleStyle: z.enum(['boxed', 'minimal', 'high-contrast']).optional(),
     transitionStyle: z.enum(['wipe', 'zoom', 'fade', 'slide', 'match']).optional(),
     effects: z.boolean().default(false), animatedText: z.boolean().default(true), intensity: z.enum(['low', 'medium', 'high']).default('medium') }),
@@ -99,10 +107,17 @@ export const slideSchema = z.object({
   references, diagram: z.array(text(36)).max(5).default([]),
   chart: z.array(z.object({ label: text(28), value: z.number().finite(), source: z.number().int().positive() })).max(6).default([]),
 });
+export const shortSceneTitle = (value: string) => value.trim().split(/\s+/u).slice(0, 6).join(' ');
+
 export const sceneSchema = z.object({
-  title: text(90), visual: text(260), labels: z.array(text(40)).min(1).max(5),
+  requires_3d: z.boolean().optional(),
+  relationship: z.enum(['flow', 'compare', 'list']).optional(),
+  short_title: z.string().trim().min(1).transform(shortSceneTitle).optional(),
+  title: text(90), visual: text(260), labels: z.array(text(40)).min(1).max(6),
   animation: z.enum(['flow', 'orbit', 'build', 'chart', 'timeline', 'map']).default('flow'),
-  values: z.array(z.number().finite()).max(5).default([]),
+  values: z.array(z.number().finite()).max(6).default([]),
+  chartType: z.enum(['bar', 'line', 'donut', 'progress']).optional(),
+  chartAlt: text(260).optional(),
   transition: z.enum(['wipe', 'zoom', 'fade', 'slide', 'match']).default('wipe'),
   duration: z.number().int().min(3).max(180),
   turns: spokenTurns,

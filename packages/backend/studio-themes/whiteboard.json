@@ -1,0 +1,104 @@
+{
+  "label": "Whiteboard",
+  "palette": {
+    "bg": "#ffffff",
+    "ink": "#1c2430",
+    "accent": "#165ccd",
+    "alt": "#ae3544",
+    "surface": "#f8fafc"
+  },
+  "fonts": {
+    "title": "sans-serif",
+    "body": "sans-serif",
+    "mono": "monospace",
+    "caption": "sans-serif",
+    "titleSize": 55,
+    "bodyWeight": 700
+  },
+  "background": {
+    "pattern": "plain",
+    "grid": "#cbd5e1",
+    "spacing": 31,
+    "opacity": 0.22,
+    "moods": {
+      "warm": "#165ccd",
+      "cool": "#ae3544",
+      "earth": "#165ccd",
+      "mono": "#1c2430"
+    },
+    "spacingVariation": 0,
+    "dots": 9,
+    "detailedDots": 20
+  },
+  "stroke": {
+    "width": 1.17,
+    "cap": "round",
+    "join": "round",
+    "dash": [],
+    "iconWidth": 2.106,
+    "underline": "#165ccd",
+    "underlineWidth": 2
+  },
+  "caption": {
+    "bg": "#1c2430",
+    "highContrastBg": "#000000",
+    "text": "#ffffff",
+    "highlight": "#ffe18a",
+    "fontSize": 22,
+    "radius": 40
+  },
+  "transition": {
+    "kind": "fade",
+    "seconds": 0.25,
+    "opacity": 0.68
+  },
+  "character": {
+    "variant": "scene",
+    "rig": "scene",
+    "ink": "#1c2430",
+    "inkVariant": "#1c2430",
+    "inkOutfit": "#f8fafc",
+    "inkSkin": "#f8fafc",
+    "inkAccessory": "#165ccd",
+    "head": "#f8fafc",
+    "shadow": "#ffffff",
+    "wardrobe": [
+      {
+        "outfit": "#165ccd",
+        "skin": "#f8fafc",
+        "hair": "#1c2430",
+        "accessory": "#ae3544"
+      },
+      {
+        "outfit": "#ae3544",
+        "skin": "#f8fafc",
+        "hair": "#1c2430",
+        "accessory": "#165ccd"
+      }
+    ]
+  },
+  "scenery": {
+    "ruling": "none",
+    "rule": "#cbd5e150",
+    "margin": "#cbd5e165",
+    "ground": "#1c2430",
+    "floor": "#ae3544",
+    "skyStart": "#f8fafc",
+    "skyEnd": "#ffffff",
+    "skyCloud": "#1c243018",
+    "floorFill": "#f8fafc",
+    "paperShadow": "#ffffff",
+    "cinema": [
+      "#ffffff",
+      "#f8fafc",
+      "#ffffff"
+    ],
+    "terrain": [
+      "#ae354438",
+      "#165ccd40",
+      "#1c243022"
+    ],
+    "spotlight": "#165ccd",
+    "letterbox": "#ffffff"
+  }
+}

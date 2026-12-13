@@ -1,0 +1,107 @@
+{
+  "label": "Chalkboard",
+  "palette": {
+    "bg": "#1b3029",
+    "ink": "#f6f2d9",
+    "accent": "#ffe383",
+    "alt": "#a6e6d3",
+    "surface": "#253f35"
+  },
+  "fonts": {
+    "title": "serif",
+    "body": "serif",
+    "mono": "monospace",
+    "caption": "sans-serif",
+    "titleSize": 55,
+    "bodyWeight": 700
+  },
+  "background": {
+    "pattern": "plain",
+    "grid": "#9ac7ae",
+    "spacing": 31,
+    "opacity": 0.22,
+    "moods": {
+      "warm": "#ffe383",
+      "cool": "#a6e6d3",
+      "earth": "#ffe383",
+      "mono": "#f6f2d9"
+    },
+    "spacingVariation": 0,
+    "dots": 9,
+    "detailedDots": 20
+  },
+  "stroke": {
+    "width": 1.04,
+    "cap": "round",
+    "join": "round",
+    "dash": [
+      4,
+      1
+    ],
+    "iconWidth": 1.872,
+    "underline": "#ffe383",
+    "underlineWidth": 2
+  },
+  "caption": {
+    "bg": "#1b3029",
+    "highContrastBg": "#000000",
+    "text": "#f6f2d9",
+    "highlight": "#ffe383",
+    "fontSize": 22,
+    "radius": 40
+  },
+  "transition": {
+    "kind": "fade",
+    "seconds": 0.25,
+    "opacity": 0.68
+  },
+  "character": {
+    "variant": "scene",
+    "rig": "scene",
+    "ink": "#f6f2d9",
+    "inkVariant": "#f6f2d9",
+    "inkOutfit": "#253f35",
+    "inkSkin": "#253f35",
+    "inkAccessory": "#ffe383",
+    "head": "#253f35",
+    "shadow": "#1b3029",
+    "wardrobe": [
+      {
+        "outfit": "#ffe383",
+        "skin": "#253f35",
+        "hair": "#f6f2d9",
+        "accessory": "#a6e6d3"
+      },
+      {
+        "outfit": "#a6e6d3",
+        "skin": "#253f35",
+        "hair": "#f6f2d9",
+        "accessory": "#ffe383"
+      }
+    ]
+  },
+  "scenery": {
+    "ruling": "none",
+    "rule": "#9ac7ae50",
+    "margin": "#9ac7ae65",
+    "ground": "#f6f2d9",
+    "floor": "#a6e6d3",
+    "skyStart": "#253f35",
+    "skyEnd": "#1b3029",
+    "skyCloud": "#f6f2d918",
+    "floorFill": "#253f35",
+    "paperShadow": "#1b3029",
+    "cinema": [
+      "#1b3029",
+      "#253f35",
+      "#1b3029"
+    ],
+    "terrain": [
+      "#a6e6d338",
+      "#ffe38340",
+      "#f6f2d922"
+    ],
+    "spotlight": "#ffe383",
+    "letterbox": "#1b3029"
+  }
+}

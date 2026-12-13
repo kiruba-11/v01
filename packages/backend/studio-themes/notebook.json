@@ -1,0 +1,116 @@
+{
+  "label": "Notebook",
+  "palette": {
+    "bg": "#faf2df",
+    "ink": "#292631",
+    "accent": "#a63931",
+    "alt": "#415e76",
+    "surface": "#fcf7ea"
+  },
+  "fonts": {
+    "title": "serif",
+    "body": "sans-serif",
+    "mono": "monospace",
+    "caption": "sans-serif",
+    "titleSize": 55,
+    "bodyWeight": 700
+  },
+  "background": {
+    "pattern": "scene",
+    "grid": "#a63931",
+    "spacing": 28,
+    "opacity": 0.11,
+    "moods": {
+      "warm": "#ed965f",
+      "cool": "#9ac9ff",
+      "earth": "#93ae7a",
+      "mono": "#9da3ae"
+    },
+    "spacingVariation": 19,
+    "dots": 9,
+    "detailedDots": 20
+  },
+  "stroke": {
+    "width": 1,
+    "cap": "round",
+    "join": "round",
+    "dash": [],
+    "iconWidth": 1.8,
+    "underline": "#a63931",
+    "underlineWidth": 2
+  },
+  "caption": {
+    "bg": "#121621",
+    "highContrastBg": "#000000",
+    "text": "#ffffff",
+    "highlight": "#ffe18a",
+    "fontSize": 22,
+    "radius": 40
+  },
+  "transition": {
+    "kind": "scene",
+    "seconds": 0.36,
+    "opacity": 0.78
+  },
+  "character": {
+    "variant": "scene",
+    "rig": "scene",
+    "ink": "#29222b",
+    "inkVariant": "#222c38",
+    "inkOutfit": "#9da7ac",
+    "inkSkin": "#fbf5e9",
+    "inkAccessory": "#555f6b",
+    "head": "#fcf7ea",
+    "shadow": "#192632",
+    "wardrobe": [
+      {
+        "outfit": "#d76641",
+        "skin": "#f1bd8e",
+        "hair": "#412824",
+        "accessory": "#f5ce58"
+      },
+      {
+        "outfit": "#427d83",
+        "skin": "#ad735c",
+        "hair": "#231d32",
+        "accessory": "#f19d74"
+      },
+      {
+        "outfit": "#665abb",
+        "skin": "#e8a882",
+        "hair": "#392925",
+        "accessory": "#e3d764"
+      },
+      {
+        "outfit": "#a33c68",
+        "skin": "#8e5e48",
+        "hair": "#211b25",
+        "accessory": "#a2d4da"
+      }
+    ]
+  },
+  "scenery": {
+    "ruling": "ruled",
+    "rule": "#bc9b682c",
+    "margin": "#c36c583d",
+    "ground": "#4a3f32",
+    "floor": "#99674e",
+    "skyStart": "#98c9d0",
+    "skyEnd": "#e0eed6",
+    "skyCloud": "#ffffff36",
+    "floorFill": "#d6a374",
+    "paperShadow": "#dcd8ca",
+    "cinema": [
+      "#1b2745",
+      "#634f54",
+      "#293c51"
+    ],
+    "terrain": [
+      "#c08f7838",
+      "#40516bd2",
+      "#23394be6"
+    ],
+    "spotlight": "#f1bb6e",
+    "letterbox": "#0a101d"
+  }
+}

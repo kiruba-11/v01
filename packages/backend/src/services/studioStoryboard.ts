@@ -1,25 +1,13 @@
+import { chartMatchesNarration } from './studioVideoScene.js';
+import { studioStyleRegistry } from './studioStyleRegistry.js';
 import { studioDirection } from './studioCreativeBrief.js';
 import { z } from 'zod';
 import { generateStudioPlan } from './studioPlanning.js';
 import { defaultCharacterDirection } from './studioCharacters.js';
 import { estimateNarrationSeconds, prepareVideoNarration, savedLesson, type LessonScene, type Narration } from './studioVideoNarration.js';
-import { isCharacterVideo, sceneSchema, videoStyle, visualSchema, type Evidence, type Scene, type ResolvedVideoRequest, type VideoRequest, type VideoStyle } from './studioMediaTypes.js';
+import { isCharacterVideo, sceneSchema, shortSceneTitle, videoStyle, visualSchema, type Evidence, type Scene, type ResolvedVideoRequest, type VideoRequest, type VideoStyle } from './studioMediaTypes.js';
 
-export const STYLE_BRIEFS: Record<VideoStyle, string> = {
-  motion: 'Bold kinetic type, flowing paths and modular geometry. Make cause and effect visible.',
-  documentary: 'Cinematic editorial framing, atmospheric depth, slow camera reveals and lower-third captions. Favor historical or geographic context when sourced.',
-  infographic: 'Use an analytical hierarchy, evidence-backed quantities, timelines, step-by-step flows and clearly labeled diagrams.',
-  illustrated: 'Make a layered illustrated world. Give characters or objects a purpose and reveal them through action.',
-  whiteboard: 'Build annotated relationships stroke by stroke. Favor sequences and constructive diagrams.',
-  '3d': 'Show how subjects relate in space. Use depth, light, exploded assemblies and rotating camera viewpoints.',
-  editorial: 'Compose with feature headlines, contrasting columns, bold imagery and animated page changes.',
-  reference: 'Create a brisk vertical-friendly paper collage. Use oversized kinetic headline type, layered subject cutouts, punchy accent strokes, rhythmic reveals and clean visual handoffs. Keep motifs original and grounded in the topic.',
-  stickman: 'Direct expressive, hand-drawn line figures in a sketchbook. Use gestures and interactions to explain the evidence. Use speech bubbles sparingly and pose changes for emphasis.',
-  character: 'Stage a cast of two original flat illustrated characters as they explore the subject. Change camera framing, scene blocking, body language, emotional reactions and interactions with meaningful props.',
-  'whiteboard-story': 'Build an illustrated explanation step by step with progressive pen strokes, arrows, annotations and a write-on caption. Make every mark explain a concrete idea.',
-  cinematic: 'Stage the lesson in expansive cinematic environments. Reveal a central object in layers, then let the camera track into its relationship with supporting subjects. Use atmospheric depth and motivated light.',
-  educational: 'Use high-contrast editorial typography, timed visual metaphors, data graphics, and animated paths that teach concrete relationships.',
-};
+const STYLE_BRIEFS = Object.fromEntries(Object.entries(studioStyleRegistry).map(([id, style]) => [id, style.brief])) as Record<VideoStyle, string>;
 
 export async function selectVideoStyle(request: VideoRequest, evidence: Evidence[], signal: AbortSignal) {
   if (request.style !== 'auto') return undefined;
@@ -54,7 +42,7 @@ export function storyboardDurations(total: number, weights: number[]) {
 
 const plannedScene = sceneSchema.omit({ duration: true, asset: true, turns: true, lesson: true }).extend({
   visual: z.string().trim().min(1).transform(value => value.slice(0, 260)),
-  labels: z.array(z.string().trim().min(1)).min(1).transform(labels => labels.slice(0, 5).map(value => value.slice(0, 40))),
+  labels: z.array(z.string().trim().min(1)).min(1).transform(labels => labels.slice(0, 6).map(value => value.slice(0, 40))),
   direction: visualSchema,
 });
 const candidateNumbers = /-?\d[\d,]*(?:\.\d+)?/g;
@@ -125,32 +113,34 @@ Use weights 1–5 to distribute time according to the difficulty of each distinc
       `Direct exactly ${group.length} scene(s) using these lesson sections and locked spoken words: ${JSON.stringify(group.map((part, n) => ({ lesson: part.lesson, words: spoken[offset + n].turns.map(turn => turn.text).join(' ') })))}. Include one visual scene object per supplied lesson, in the same order. The speech is timing context only. Do not write or change it. Scene durations in seconds: ${budget.join(', ')}. Storyboard phase starts at scene ${first}.
 Visual style: ${style} Generation seed: ${seed}. Complexity: ${request.complexity}. Language: ${request.language}.
 ${index === undefined ? `Previous visual directions: ${output.slice(-3).map(scene => scene.direction?.composition + '/' + scene.direction?.environment + '/' + scene.direction?.camera).join(', ')}. Vary the shot plan while keeping recurring subjects visually consistent.` : `Revise just this scene with a different composition or moving illustration and preserve its source topic. Variation marker: ${revision}.`}
-Return {"scenes":[{"title":"under 90 chars","visual":"describe the scene-specific subject and action, under 260 chars","labels":["actual source label"],"animation":"flow","values":[],"transition":"match","references":[1],"direction":{"composition":"split","environment":"studio","camera":"push","headline":"top","palette":"warm","subject":"main specific subject","objects":[{"label":"concrete supporting subject","kind":"container","reveal":0.35,"mention":"matching words from narration"}]}}]}.
-Allowed animation: flow, orbit, build, chart, timeline, map. Chart requires numeric values paired with labels in the evidence. Use timeline only for sourced chronology, map for schematic relationships or places, never invented geography. References are the supplied excerpt indices.
+Return {"scenes":[{"title":"under 90 chars","short_title":"at most six words","visual":"describe the scene-specific subject and action, under 260 chars","labels":["actual source label"],"animation":"flow","values":[],"transition":"match","references":[1],"direction":{"composition":"split","environment":"studio","camera":"push","headline":"top","palette":"warm","subject":"main specific subject","objects":[{"label":"concrete supporting subject","icon_description":"specific icon subject, e.g. cooling fan","kind":"container","reveal":0.35,"mention":"matching words from narration"}]}}]}.
+Allowed animation: flow, orbit, build, chart, timeline, map. Chart requires numeric values paired with labels in the evidence. For Animated Infographic, include only quantities and labels explicitly spoken together in the script. Set optional chartType to bar, line (ordered series), donut (nonnegative parts of a whole) or progress (values 0–100). Use timeline only for sourced chronology, map for schematic relationships or places, never invented geography. References are the supplied excerpt indices.
 ${request.creative ? `For a deliberate hybrid style you may assign "renderStyle" inside direction for individual scenes. Omit it when the base renderer is appropriate. Use one of ${videoStyle.options.join(', ')} for a specific requested technique. Treat prior scenes as continuity context only. Keep color and recurring motifs consistent across styles.` : ''}
-Allowed composition: hero, split, journey, network, stack, sequence. Environment: paper, grid, studio, landscape, archive, space. Camera: push, pull, pan, track, orbit, hold. Headline: top, side, bottom. Palette: warm, cool, earth, mono. Transition: wipe, zoom, fade, slide, match. Stick to 2–3 transition techniques in the full video.
-Objects are source-specific, in reveal order, with a fraction of the shot between 0 and 0.92. Keep labels within 40 characters. Main subject within 72. Kinds: server, container, network, person, document, landmark, map, tool, data, idea, water, cloud, sun, vapor. Describe concrete components or objects, and use matching words from the narration to time their entrances.
+Allowed composition: hero, split, journey, network, stack, sequence. Environment: paper, grid, studio, landscape, archive, space. Camera: push, pull, pan, track, orbit, hold. Use "top" for headline. Palette: warm, cool, earth, mono. Transition: wipe, zoom, fade, slide, match. Stick to 2–3 transition techniques in the full video.
+Objects are source-specific, in reveal order, with a fraction of the shot between 0 and 0.92. Use 2–6 subject nodes when the lesson supports them. Keep labels within 40 characters. Main subject within 72. Kinds: server, container, network, person, document, landmark, map, tool, data, idea, water, cloud, sun, vapor. Describe concrete components or objects, and use matching words from the narration to time their entrances.
 ${characters ? 'For each direction add "characters":[{"role":"guide","position":"left","beats":[{"action":"point","expression":"focused","reveal":0.2,"mention":"words from narration","bubble":"optional question under 72 chars"}]}]. Use only guide and learner, once each per scene. Positions left, center, right. Actions walk, point, explain, listen, think, celebrate, hand-off. Expressions curious, focused, happy, surprised. Use 1–3 meaningful beats per character; if including both, give them distinct positions and let one react to the other. Reuse the same roles across scenes. Use centered, wide or closer compositions as appropriate.' : ''}
 ${request.narrationEnabled === false ? 'This video is silent. Make the visible objects and headlines tell the story.' :
   'Use short matching phrases from the locked voiceover as visual cues when useful.'}${studioDirection(request.creative, 'visual')}`, evidence, signal);
     for (const [n, scene] of plan.scenes.entries()) {
-      const chart = scene.animation === 'chart' && groundedChart(scene, evidence);
-      const objects = scene.direction.objects.slice(0, request.complexity === 'simple' ? 3 : 5);
+      const narration = spoken[offset + n], lesson = group[n].lesson;
+      const infographic = (request.creative ? scene.direction.renderStyle ?? request.style : request.style) === 'infographic';
+      const chart = scene.animation === 'chart' && groundedChart(scene, evidence) &&
+        (!infographic || request.narrationEnabled === false || chartMatchesNarration(scene.labels, scene.values, narration.turns.map(turn => turn.text).join(' ')));
+      const objects = scene.direction.objects.slice(0, request.complexity === 'simple' ? 3 : 6);
       const renderStyle = request.creative ? scene.direction.renderStyle : undefined;
       const usesCharacters = isCharacterVideo(renderStyle ?? request.style);
       const cast = usesCharacters ? scene.direction.characters?.filter((actor, index, all) => all.findIndex(item => item.role === actor.role) === index) : undefined;
       const direction = { ...scene.direction, renderStyle, objects, characters: usesCharacters ? (cast?.length ? cast : defaultCharacterDirection(scene)) : undefined };
-      const narration = spoken[offset + n], lesson = group[n].lesson;
       const references = [...new Set([...(group[n].references ?? []), ...narration.references, ...scene.references.filter(ref => ref <= evidence.length)])].slice(0, 8);
-      output.push({ ...scene, transition: request.transitionStyle ?? scene.transition, duration: budget[n], direction, references, turns: narration.turns,
+      output.push({ ...scene, short_title: scene.short_title ?? shortSceneTitle(scene.title), transition: request.transitionStyle ?? scene.transition, duration: budget[n], direction, references, turns: narration.turns,
         lesson: { ...lesson, estimatedNarrationSeconds: request.narrationEnabled === false ? undefined : estimateNarrationSeconds(narration.turns, request.speed) },
         animation: scene.animation === 'chart' && !chart ? 'flow' : scene.animation,
         values: chart ? scene.values : [] });
     }
   }
   if (index === undefined && request.introOutro) {
-    if (request.openingTitle) output[0].title = request.openingTitle;
-    if (request.closingTitle) output[output.length - 1].title = request.closingTitle;
+    if (request.openingTitle) Object.assign(output[0], { title: request.openingTitle, short_title: shortSceneTitle(request.openingTitle) });
+    if (request.closingTitle) Object.assign(output[output.length - 1], { title: request.closingTitle, short_title: shortSceneTitle(request.closingTitle) });
   }
   return output;
 }
